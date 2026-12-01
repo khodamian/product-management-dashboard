@@ -1,5 +1,6 @@
 
 export const mockUsers = [
+
     {
         id: 1,
         firstName: 'Ali',
@@ -13,9 +14,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-01-10T08:00:00.000Z',
-        updatedAt: null,
-        createdBy: null,
-        updatedBy: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
+        createdBy: 1,
+        updatedBy: 1,
     },
     {
         id: 2,
@@ -47,9 +48,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-01-15T11:00:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
     {
         id: 4,
@@ -64,9 +65,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: true,
         createdAt: '2026-01-18T08:15:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
     {
         id: 5,
@@ -81,9 +82,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-01-20T12:00:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
     {
         id: 6,
@@ -115,9 +116,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-01-25T10:20:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
     {
         id: 8,
@@ -132,9 +133,9 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-02-01T08:30:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
     {
         id: 9,
@@ -166,8 +167,8 @@ export const mockUsers = [
         isActive: true,
         mustChangePassword: false,
         createdAt: '2026-02-06T09:10:00.000Z',
-        updatedAt: null,
+        updatedAt: '2026-01-10T09:00:00.000Z',
         createdBy: 1,
-        updatedBy: null,
+        updatedBy: 1,
     },
 ];

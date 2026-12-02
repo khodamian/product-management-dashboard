@@ -2,6 +2,7 @@ import { mockProducts } from '../mock/products';
 import { mockProductImages } from '../mock/productImages';
 import { mockCategories } from '../mock/categories';
 import { mockUsers } from '../mock/users';
+import { compareValues } from '../utils/filtering/compareValues';
 
 
 // Response & Error Helpers
@@ -193,10 +194,7 @@ const validateStockQuantity = (stockQuantity) => {
 // Product Image Validation Helpers
 const validateImageUrl = (imageUrl) => {
     if (typeof imageUrl !== 'string' || !imageUrl.trim()) {
-        throw createProductError(
-            'تصویر محصول معتبر نیست.',
-            'INVALID_PRODUCT_IMAGE_URL',
-        );
+        throw createProductError('تصویر محصول معتبر نیست.', 'INVALID_PRODUCT_IMAGE_URL',);
     }
 
     return imageUrl;
@@ -229,155 +227,247 @@ const promoteFirstImage = (productId) => {
 // Get Products
 export const getProducts = async ({
     search = '',
-    categoryId,
-    minPrice,
-    maxPrice,
-    inStock,
+    filterBy = '',
+    filterOperator = 'contains',
+    filterValue = '',
     page = 1,
     pageSize = 10,
     sortBy = 'createdAt',
     sortOrder = 'desc',
 } = {}) => {
-    if (typeof search !== 'string') {
-        throw createProductError('عبارت جست‌وجو باید متن معتبر باشد.', 'INVALID_SEARCH',);
-    }
-
-    let filteredProducts = [...mockProducts];
-
-    // Search
-    if (search.trim()) {
-        const normalizedSearch = normalizeText(search);
-
-        filteredProducts = filteredProducts.filter(
-            (product) =>
-                normalizeText(product.name).includes(normalizedSearch,) ||
-                normalizeText(product.code).includes(normalizedSearch,) ||
-                normalizeText(product.description || '',).includes(normalizedSearch),
-        );
-    }
-
-    // Category Filter
-    if (categoryId !== undefined) {
-        const normalizedCategoryId = validateCategoryId(categoryId);
-
-        filteredProducts = filteredProducts.filter(
-            (product) => product.categoryId === normalizedCategoryId,
-        );
-    }
-
-    // Minimum Price Filter
-    if (minPrice !== undefined) {
-        const normalizedMinPrice = Number(minPrice);
-
-        if (!Number.isInteger(normalizedMinPrice) || normalizedMinPrice < 0) {
-            throw createProductError('حداقل قیمت معتبر نیست.', 'INVALID_MIN_PRICE',);
+    try {
+        // Validate search
+        if (typeof search !== 'string') {
+            throw createProductError('عبارت جست‌وجو باید رشته باشد.', 'INVALID_SEARCH',);
         }
 
-        filteredProducts = filteredProducts.filter(
-            (product) => product.price >= normalizedMinPrice,
-        );
-    }
+        // Validate filter field
+        const allowedFilterFields = [
+            'id',
+            'name',
+            'code',
+            'description',
+            'category',
+            'price',
+            'stockQuantity',
+            'inStock',
+            'createdAt',
+            'updatedAt',
+        ];
 
-    // Maximum Price Filter
-    if (maxPrice !== undefined) {
-        const normalizedMaxPrice = Number(maxPrice);
-
-        if (!Number.isInteger(normalizedMaxPrice) || normalizedMaxPrice < 0) {
-            throw createProductError('حداکثر قیمت معتبر نیست.', 'INVALID_MAX_PRICE',);
-        }
-
-        filteredProducts = filteredProducts.filter(
-            (product) => product.price <= normalizedMaxPrice,
-        );
-    }
-
-    // Price Range Validation
-    if (
-        minPrice !== undefined &&
-        maxPrice !== undefined &&
-        Number(minPrice) > Number(maxPrice)
-    ) {
-        throw createProductError(
-            'حداقل قیمت نمی‌تواند از حداکثر قیمت بیشتر باشد.',
-            'INVALID_PRICE_RANGE',
-        );
-    }
-
-    // Stock Filter
-    if (inStock !== undefined) {
-        if (typeof inStock !== 'boolean') {
+        if (filterBy && !allowedFilterFields.includes(filterBy)) {
             throw createProductError(
-                'فیلتر موجودی باید مقدار بولی داشته باشد.',
-                'INVALID_STOCK_FILTER',
+                'فیلد انتخاب‌شده برای فیلتر معتبر نیست.',
+                'INVALID_FILTER_FIELD',
             );
         }
 
-        filteredProducts = filteredProducts.filter(
-            (product) => inStock ? product.stockQuantity > 0 : product.stockQuantity === 0,
-        );
-    }
+        let filteredProducts = [...mockProducts];
 
-    // Sorting
-    const allowedSortFields = [
-        'id',
-        'name',
-        'code',
-        'price',
-        'stockQuantity',
-        'createdAt',
-        'updatedAt',
-    ];
+        // General search
+        const normalizedSearch = search.trim().toLowerCase();
 
-    if (allowedSortFields.includes(sortBy)) {
+        if (normalizedSearch) {
+            filteredProducts = filteredProducts.filter((product) =>
+                [
+                    product.name,
+                    product.code,
+                    product.description,
+                ].some((value) =>
+                    String(value ?? '')
+                        .toLowerCase()
+                        .includes(normalizedSearch),
+                ),
+            );
+        }
+
+        // Specific field filter
+        if (filterBy) {
+            if (!['contains', 'equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
+                throw createProductError('عملگر فیلتر معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+            }
+
+            if (filterValue === '' || filterValue === null || filterValue === undefined) {
+                throw createProductError('مقدار فیلتر الزامی است.', 'INVALID_FILTER_VALUE',);
+            }
+
+            // ID filter
+            if (filterBy === 'id') {
+                if (filterOperator !== 'equals') {
+                    throw createProductError('برای شناسه فقط عملگر equals مجاز است.', 'INVALID_FILTER_OPERATOR',);
+                }
+
+                const normalizedId = Number(filterValue);
+
+                if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+                    throw createProductError('شناسه فیلتر باید یک عدد صحیح مثبت باشد.', 'INVALID_FILTER_VALUE',);
+                }
+
+                filteredProducts = filteredProducts.filter((product) =>
+                    compareValues(product.id, normalizedId, filterOperator,),
+                );
+            }
+
+            // Price and stock quantity filters
+            else if (['price', 'stockQuantity'].includes(filterBy)) {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
+                    throw createProductError(
+                        'عملگر انتخاب‌شده برای فیلتر عددی معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                const normalizedValue = Number(filterValue);
+
+                if (!Number.isFinite(normalizedValue) || normalizedValue < 0) {
+                    throw createProductError(
+                        'مقدار فیلتر باید یک عدد معتبر و غیرمنفی باشد.',
+                        'INVALID_FILTER_VALUE',
+                    );
+                }
+
+                filteredProducts = filteredProducts.filter((product) =>
+                    compareValues(product[filterBy], normalizedValue, filterOperator,),
+                );
+            }
+
+            // In-stock filter
+            else if (filterBy === 'inStock') {
+                if (filterOperator !== 'equals') {
+                    throw createProductError(
+                        'برای وضعیت موجودی فقط عملگر equals مجاز است.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                const normalizedValue = String(filterValue).trim().toLowerCase();
+
+                let inStockValue;
+
+                if (['true', 'active', 'موجود'].includes(normalizedValue)) {
+                    inStockValue = true;
+                } else if (['false', 'inactive', 'ناموجود'].includes(normalizedValue,)) {
+                    inStockValue = false;
+                } else {
+                    throw createProductError('مقدار وضعیت موجودی معتبر نیست.', 'INVALID_FILTER_VALUE',);
+                }
+
+                filteredProducts = filteredProducts.filter((product) =>
+                    compareValues(product.stockQuantity > 0, inStockValue, filterOperator,),
+                );
+            }
+
+            // Category filter
+            else if (filterBy === 'category') {
+                if (!['contains', 'equals'].includes(filterOperator)) {
+                    throw createProductError(
+                        'عملگر انتخاب‌شده برای دسته‌بندی معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                const matchingCategoryIds = mockCategories
+                    .filter((category) => compareValues(category.name, filterValue, filterOperator,),)
+                    .map((category) => category.id);
+
+                filteredProducts = filteredProducts.filter((product) =>
+                    matchingCategoryIds.includes(product.categoryId),
+                );
+            }
+
+            // Date filters
+            else if (['createdAt', 'updatedAt'].includes(filterBy)) {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
+                    throw createProductError('عملگر انتخاب‌شده برای تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+                }
+
+                const normalizedTimestamp = Date.parse(filterValue);
+
+                if (Number.isNaN(normalizedTimestamp)) {
+                    throw createProductError('مقدار تاریخ فیلتر معتبر نیست.', 'INVALID_FILTER_VALUE',);
+                }
+
+                filteredProducts = filteredProducts.filter((product) => {
+                    const actualTimestamp = Date.parse(product[filterBy]);
+
+                    return (
+                        !Number.isNaN(actualTimestamp) &&
+                        compareValues(actualTimestamp, normalizedTimestamp, filterOperator,)
+                    );
+                });
+            }
+
+            // Text filters
+            else {
+                if (!['contains', 'equals'].includes(filterOperator)) {
+                    throw createProductError(
+                        'عملگر انتخاب‌شده برای فیلتر متنی معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                filteredProducts = filteredProducts.filter((product) =>
+                    compareValues(product[filterBy], filterValue, filterOperator,),
+                );
+            }
+        }
+
+        // Sorting
+        const allowedSortFields = [
+            'id',
+            'name',
+            'code',
+            'price',
+            'stockQuantity',
+            'createdAt',
+            'updatedAt',
+        ];
+
+        if (!allowedSortFields.includes(sortBy)) {
+            throw createProductError('فیلد مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
+        }
+
+        if (!['asc', 'desc'].includes(sortOrder)) {
+            throw createProductError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
+        }
+
         filteredProducts.sort((a, b) => {
             const valueA = a[sortBy];
             const valueB = b[sortBy];
 
-            // Keep empty values at the end in both sort directions
-            const isEmptyA = valueA === null || valueA === undefined;
-            const isEmptyB = valueB === null || valueB === undefined;
-
-            if (isEmptyA && isEmptyB) return 0;
-            if (isEmptyA) return 1;
-            if (isEmptyB) return -1;
-
-            let comparison = 0;
-
-            if (typeof valueA === 'string' && typeof valueB === 'string') {
-                comparison = valueA.localeCompare(valueB);
-            } else {
-                comparison = valueA - valueB;
-            }
+            const comparison = valueA < valueB ? -1 : valueA > valueB ? 1 : 0;
 
             return sortOrder === 'asc' ? comparison : -comparison;
         });
+
+        // Pagination
+        const total = filteredProducts.length;
+        const totalPages = Math.ceil(total / pageSize);
+        const startIndex = (page - 1) * pageSize;
+
+        const paginatedProducts = filteredProducts.slice(startIndex, startIndex + pageSize,);
+
+        return createResponse(
+            paginatedProducts,
+            'فهرست محصولات با موفقیت دریافت شد.',
+            {
+                total,
+                page,
+                pageSize,
+                totalPages,
+            },
+        );
+    } catch (error) {
+        if (error.code) {
+            throw error;
+        }
+
+        throw createProductError(
+            'دریافت فهرست محصولات با خطا مواجه شد.',
+            'GET_PRODUCTS_FAILED',
+            error,
+        );
     }
-
-    // Pagination
-    const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
-
-    const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
-
-    const total = filteredProducts.length;
-    const totalPages = Math.ceil(total / normalizedPageSize,);
-
-    const startIndex = (normalizedPage - 1) * normalizedPageSize;
-
-    const paginatedProducts = filteredProducts.slice(
-        startIndex,
-        startIndex + normalizedPageSize,
-    );
-
-    return createResponse(
-        paginatedProducts.map(getProductWithImages),
-        'فهرست محصولات دریافت شد.',
-        {
-            total,
-            page: normalizedPage,
-            pageSize: normalizedPageSize,
-            totalPages,
-        },
-    );
 };
 
 
@@ -402,7 +492,16 @@ export const getProductById = async (productId) => {
 export const getProductsByCategoryId = async (categoryId, options = {},) => {
     const normalizedCategoryId = validateCategoryId(categoryId);
 
-    return getProducts({ ...options, categoryId: normalizedCategoryId, });
+    const category = mockCategories.find(
+        (item) => item.id === normalizedCategoryId,
+    );
+
+    return getProducts({
+        ...options,
+        filterBy: 'category',
+        filterOperator: 'equals',
+        filterValue: category.name,
+    });
 };
 
 

@@ -61,182 +61,370 @@ describe('userService', () => {
     });
 
 
+
     // Get Users
 
-    describe('getUsers', () => {
-        it('should return the users list successfully', async () => {
-            const result = await getUsers();
 
-            expect(result.success).toBe(true);
-            expect(result.data).toBeInstanceOf(Array);
-            expect(result.meta).toBeDefined();
-            expect(result.message).toBe('فهرست کاربران دریافت شد.');
+    describe('getUsers', () => {
+        it('باید فهرست کاربران را با موفقیت برگرداند', async () => {
+            const response = await getUsers();
+
+            expect(response.success).toBe(true);
+            expect(response.data).toHaveLength(10);
+            expect(response.meta.total).toBe(mockUsers.length);
         });
 
-        it('should not expose passwordHash', async () => {
-            const result = await getUsers();
+        it('نباید passwordHash را در خروجی نمایش دهد', async () => {
+            const response = await getUsers();
 
-            result.data.forEach((user) => {
+            response.data.forEach((user) => {
                 expect(user).not.toHaveProperty('passwordHash');
             });
         });
 
-        it('should search users by username', async () => {
+        it('باید کاربران را بر اساس عبارت جست‌وجوی عمومی پیدا کند', async () => {
             const user = mockUsers[0];
 
-            const result = await getUsers({
-                search: user.username,
+            const response = await getUsers({
+                search: user.firstName,
             });
 
-            expect(result.data.length).toBeGreaterThan(0);
+            expect(response.data.length).toBeGreaterThan(0);
 
-            expect(
-                result.data.some(
-                    (item) => item.id === user.id,
-                ),
-            ).toBe(true);
+            response.data.forEach((item) => {
+                expect(
+                    [
+                        item.firstName,
+                        item.lastName,
+                        item.username,
+                        item.email,
+                        item.phoneNumber,
+                    ].some((field) =>
+                        String(field ?? '')
+                            .toLowerCase()
+                            .includes(user.firstName.toLowerCase()),
+                    ),
+                ).toBe(true);
+            });
         });
 
-        it('should search users without case sensitivity', async () => {
+        it('باید جست‌وجوی عمومی را بدون حساسیت به بزرگی و کوچکی حروف انجام دهد', async () => {
             const user = mockUsers[0];
 
-            const result = await getUsers({
-                search: user.username.toUpperCase(),
+            const response = await getUsers({
+                search: user.email.toUpperCase(),
             });
 
             expect(
-                result.data.some(
-                    (item) => item.id === user.id,
-                ),
+                response.data.some((item) => item.id === user.id),
             ).toBe(true);
         });
 
-        it('should filter users by active status', async () => {
-            const result = await getUsers({
-                isActive: true,
+        it('باید کاربران را بر اساس نام با عملگر contains فیلتر کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                filterBy: 'firstName',
+                filterOperator: 'contains',
+                filterValue: user.firstName.slice(0, 2),
+            });
+
+            expect(response.data.length).toBeGreaterThan(0);
+
+            response.data.forEach((item) => {
+                expect(item.firstName.toLowerCase()).toContain(
+                    user.firstName.slice(0, 2).toLowerCase(),
+                );
+            });
+        });
+
+        it('باید کاربران را بر اساس نام با عملگر equals فیلتر کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                filterBy: 'firstName',
+                filterOperator: 'equals',
+                filterValue: user.firstName,
+            });
+
+            expect(response.data.length).toBeGreaterThan(0);
+
+            response.data.forEach((item) => {
+                expect(item.firstName.toLowerCase()).toBe(
+                    user.firstName.toLowerCase(),
+                );
+            });
+        });
+
+        it('باید عملگر equals را برای رشته‌ها بدون حساسیت به حروف اجرا کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                filterBy: 'username',
+                filterOperator: 'equals',
+                filterValue: user.username.toUpperCase(),
             });
 
             expect(
-                result.data.every(
-                    (user) => user.isActive === true,
-                ),
+                response.data.some((item) => item.id === user.id),
             ).toBe(true);
         });
 
-        it('should filter users by inactive status', async () => {
-            const result = await getUsers({
-                isActive: false,
+        it('باید کاربران را بر اساس نام خانوادگی فیلتر کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                filterBy: 'lastName',
+                filterValue: user.lastName,
             });
 
             expect(
-                result.data.every(
-                    (user) => user.isActive === false,
-                ),
+                response.data.some((item) => item.id === user.id),
             ).toBe(true);
         });
 
-        it('should filter users by role ID', async () => {
-            const role = getExistingRole();
+        it('باید کاربران را بر اساس ایمیل فیلتر کند', async () => {
+            const user = mockUsers[0];
 
-            const result = await getUsers({
-                roleId: role.id,
+            const response = await getUsers({
+                filterBy: 'email',
+                filterOperator: 'equals',
+                filterValue: user.email,
             });
 
             expect(
-                result.data.every(
-                    (user) => user.roleIds.includes(role.id),
-                ),
+                response.data.some((item) => item.id === user.id),
             ).toBe(true);
         });
 
-        it('should reject an invalid role ID filter', async () => {
+        it('باید کاربران را بر اساس شماره موبایل فیلتر کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                filterBy: 'phoneNumber',
+                filterOperator: 'equals',
+                filterValue: user.phoneNumber,
+            });
+
+            expect(
+                response.data.some((item) => item.id === user.id),
+            ).toBe(true);
+        });
+
+        it('باید کاربران فعال را فیلتر کند', async () => {
+            const response = await getUsers({
+                filterBy: 'isActive',
+                filterOperator: 'equals',
+                filterValue: 'فعال',
+            });
+
+            expect(response.data.length).toBeGreaterThan(0);
+
+            response.data.forEach((user) => {
+                expect(user.isActive).toBe(true);
+            });
+        });
+
+        it('باید کاربران غیرفعال را فیلتر کند', async () => {
+            const response = await getUsers({
+                filterBy: 'isActive',
+                filterOperator: 'equals',
+                filterValue: 'غیرفعال',
+            });
+
+            response.data.forEach((user) => {
+                expect(user.isActive).toBe(false);
+            });
+        });
+
+        it('باید وضعیت حساب را با مقدار انگلیسی فیلتر کند', async () => {
+            const response = await getUsers({
+                filterBy: 'isActive',
+                filterOperator: 'equals',
+                filterValue: 'active',
+            });
+
+            response.data.forEach((user) => {
+                expect(user.isActive).toBe(true);
+            });
+        });
+
+        it('باید کاربران را بر اساس نام نقش فیلتر کند', async () => {
+            const role = mockRoles.find((item) =>
+                mockUsers.some((user) => user.roleIds.includes(item.id)),
+            );
+
+            const response = await getUsers({
+                filterBy: 'role',
+                filterOperator: 'contains',
+                filterValue: role.name,
+            });
+
+            expect(response.data.length).toBeGreaterThan(0);
+
+            response.data.forEach((user) => {
+                expect(user.roleIds).toContain(role.id);
+            });
+        });
+
+        it('باید جست‌وجوی عمومی و فیلتر اختصاصی را هم‌زمان اعمال کند', async () => {
+            const user = mockUsers[0];
+
+            const response = await getUsers({
+                search: user.firstName,
+                filterBy: 'email',
+                filterOperator: 'equals',
+                filterValue: user.email,
+            });
+
+            expect(
+                response.data.some((item) => item.id === user.id),
+            ).toBe(true);
+
+            response.data.forEach((item) => {
+                expect(item.email.toLowerCase()).toBe(
+                    user.email.toLowerCase(),
+                );
+            });
+        });
+
+        it('باید برای عبارت جست‌وجوی نامعتبر خطا بدهد', async () => {
             await expect(
-                getUsers({
-                    roleId: -1,
-                }),
-            ).rejects.toMatchObject({
-                code: 'INVALID_ROLE_ID',
-            });
-        });
-
-        it('should reject an invalid search value', async () => {
-            await expect(
-                getUsers({
-                    search: 123,
-                }),
+                getUsers({ search: 123 }),
             ).rejects.toMatchObject({
                 code: 'INVALID_SEARCH',
             });
         });
 
-        it('should reject an invalid sort field', async () => {
+        it('باید برای نوع ورودی فیلتر نامعتبر خطا بدهد', async () => {
+            await expect(
+                getUsers({ filterBy: 123 }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER',
+            });
+
+            await expect(
+                getUsers({ filterValue: 123 }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER',
+            });
+
+            await expect(
+                getUsers({ filterOperator: 123 }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER',
+            });
+        });
+
+        it('باید برای فیلد فیلتر نامعتبر خطا بدهد', async () => {
             await expect(
                 getUsers({
-                    sortBy: 'invalidField',
+                    filterBy: 'invalidField',
+                    filterValue: 'test',
                 }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_FIELD',
+            });
+        });
+
+        it('باید برای عملگر فیلتر نامعتبر خطا بدهد', async () => {
+            await expect(
+                getUsers({
+                    filterBy: 'firstName',
+                    filterOperator: 'invalid',
+                    filterValue: 'test',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+
+        it('نباید برای وضعیت حساب از عملگر غیرمجاز استفاده کند', async () => {
+            await expect(
+                getUsers({
+                    filterBy: 'isActive',
+                    filterOperator: 'contains',
+                    filterValue: 'فعال',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+
+        it('باید برای مقدار وضعیت نامعتبر خطا بدهد', async () => {
+            await expect(
+                getUsers({
+                    filterBy: 'isActive',
+                    filterOperator: 'equals',
+                    filterValue: 'unknown',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+
+        it('باید کاربران را به صورت صعودی مرتب کند', async () => {
+            const response = await getUsers({
+                sortBy: 'id',
+                sortOrder: 'asc',
+            });
+
+            const ids = response.data.map((user) => user.id);
+
+            expect(ids).toEqual([...ids].sort((a, b) => a - b));
+        });
+
+        it('باید کاربران را به صورت نزولی مرتب کند', async () => {
+            const response = await getUsers({
+                sortBy: 'id',
+                sortOrder: 'desc',
+            });
+
+            const ids = response.data.map((user) => user.id);
+
+            expect(ids).toEqual([...ids].sort((a, b) => b - a));
+        });
+
+        it('باید برای فیلد مرتب‌سازی نامعتبر خطا بدهد', async () => {
+            await expect(
+                getUsers({ sortBy: 'invalidField' }),
             ).rejects.toMatchObject({
                 code: 'INVALID_SORT_FIELD',
             });
         });
 
-        it('should sort users by username in ascending order', async () => {
-            const result = await getUsers({
-                sortBy: 'username',
-                sortOrder: 'asc',
-            });
-
-            const usernames = result.data.map(
-                (user) => user.username,
-            );
-
-            expect(usernames).toEqual(
-                [...usernames].sort((a, b) =>
-                    a.localeCompare(b),
-                ),
-            );
-        });
-
-        it('should sort users by username in descending order', async () => {
-            const result = await getUsers({
-                sortBy: 'username',
-                sortOrder: 'desc',
-            });
-
-            const usernames = result.data.map(
-                (user) => user.username,
-            );
-
-            expect(usernames).toEqual(
-                [...usernames].sort((a, b) =>
-                    b.localeCompare(a),
-                ),
-            );
-        });
-
-        it('should return paginated users', async () => {
-            const result = await getUsers({
+        it('باید تعداد نتایج صفحه را محدود کند', async () => {
+            const response = await getUsers({
                 page: 1,
-                pageSize: 2,
+                pageSize: 3,
             });
 
-            expect(result.data).toHaveLength(
-                Math.min(2, result.meta.total),
-            );
-
-            expect(result.meta.page).toBe(1);
-            expect(result.meta.pageSize).toBe(2);
+            expect(response.data).toHaveLength(3);
+            expect(response.meta.page).toBe(1);
+            expect(response.meta.pageSize).toBe(3);
         });
 
-        it('should normalize invalid pagination values', async () => {
-            const result = await getUsers({
-                page: -1,
-                pageSize: 0,
+        it('باید صفحه دوم را به درستی برگرداند', async () => {
+            const response = await getUsers({
+                page: 2,
+                pageSize: 3,
             });
 
-            expect(result.meta.page).toBe(1);
-            expect(result.meta.pageSize).toBe(10);
+            expect(response.meta.page).toBe(2);
+            expect(response.data).toHaveLength(3);
+        });
+
+        it('باید ورودی‌های خالی فیلتر را نادیده بگیرد', async () => {
+            const response = await getUsers({
+                filterBy: '',
+                filterValue: '',
+            });
+
+            expect(response.meta.total).toBe(mockUsers.length);
         });
     });
+
+
 
 
     // Get User By ID

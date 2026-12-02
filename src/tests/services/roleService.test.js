@@ -53,215 +53,455 @@ beforeEach(() => {
 // --------------------------------------------------
 
 describe('getRoles', () => {
-
-    it('باید فهرست نقش‌ها را با موفقیت برگرداند', async () => {
-
+    it('should return the roles list successfully', async () => {
         const result = await getRoles();
 
         expect(result.success).toBe(true);
-
-        expect(result.data).toHaveLength(
-            Math.min(mockRoles.length, 10),
-        );
-
+        expect(Array.isArray(result.data)).toBe(true);
         expect(result.meta.total).toBe(mockRoles.length);
-        expect(result.meta.page).toBe(1);
-        expect(result.meta.pageSize).toBe(10);
-
     });
 
-    it('باید نقش‌ها را بر اساس نام یا توضیحات جست‌وجو کند', async () => {
+    it('should return roles with default pagination', async () => {
+        const result = await getRoles();
 
-        const searchValue = mockRoles[0].name;
+        expect(result.meta.page).toBe(1);
+        expect(result.meta.pageSize).toBe(10);
+        expect(result.data).toHaveLength(Math.min(10, mockRoles.length));
+    });
 
+    it('should search roles by name', async () => {
         const result = await getRoles({
-            search: searchValue,
+            search: mockRoles[0].name,
         });
 
         expect(result.data.length).toBeGreaterThan(0);
-
         expect(
-            result.data.every(
-                (role) =>
-                    role.name.toLowerCase().includes(
-                        searchValue.toLowerCase(),
-                    ) ||
-                    role.description.toLowerCase().includes(
-                        searchValue.toLowerCase(),
-                    ),
+            result.data.some((role) =>
+                role.name.toLowerCase().includes(
+                    mockRoles[0].name.toLowerCase(),
+                ),
             ),
         ).toBe(true);
-
     });
 
-    it('باید در صورت نامعتبر بودن عبارت جست‌وجو خطا بدهد', async () => {
+    it('should search roles by description', async () => {
+        const role = mockRoles.find(
+            (item) => item.description?.trim(),
+        );
 
-        await expect(
-            getRoles({ search: 123 }),
-        ).rejects.toMatchObject({
-            code: 'INVALID_SEARCH',
+        if (!role) return;
+
+        const result = await getRoles({
+            search: role.description,
         });
 
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
     });
 
-    it('باید نقش‌ها را بر اساس فیلد انتخاب‌شده فیلتر کند', async () => {
+    it('should search roles case-insensitively', async () => {
+        const role = mockRoles[0];
 
+        const result = await getRoles({
+            search: role.name.toUpperCase(),
+        });
+
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
+    });
+
+    it('should return an empty list when search has no match', async () => {
+        const result = await getRoles({
+            search: 'non-existing-role-name',
+        });
+
+        expect(result.data).toEqual([]);
+        expect(result.meta.total).toBe(0);
+    });
+
+    it('should filter roles by name using contains', async () => {
+        const role = mockRoles[0];
+        const filterValue = role.name.slice(0, 3);
+
+        const result = await getRoles({
+            filterBy: 'name',
+            filterOperator: 'contains',
+            filterValue,
+        });
+
+        expect(
+            result.data.some((item) => item.id === role.id),
+        ).toBe(true);
+    });
+
+    it('should filter roles by name using equals', async () => {
         const role = mockRoles[0];
 
         const result = await getRoles({
             filterBy: 'name',
+            filterOperator: 'equals',
             filterValue: role.name,
-        });
-
-        expect(result.data.length).toBeGreaterThan(0);
-
-        expect(
-            result.data.every((item) =>
-                item.name.toLowerCase().includes(
-                    role.name.toLowerCase(),
-                ),
-            ),
-        ).toBe(true);
-
-    });
-
-    it('باید فیلتر کردن بر اساس شناسه نقش را پشتیبانی کند', async () => {
-
-        const role = mockRoles[0];
-
-        const result = await getRoles({
-            filterBy: 'id',
-            filterValue: role.id,
         });
 
         expect(result.data).toHaveLength(1);
         expect(result.data[0].id).toBe(role.id);
-
     });
 
-    it('باید در صورت نامعتبر بودن فیلد فیلتر خطا بدهد', async () => {
-
-        await expect(
-            getRoles({
-                filterBy: 'invalidField',
-                filterValue: 'test',
-            }),
-        ).rejects.toMatchObject({
-            code: 'INVALID_FILTER_FIELD',
-        });
-
-    });
-
-    it('باید نقش‌ها را بر اساس وضعیت فعال یا غیرفعال فیلتر کند', async () => {
+    it('should filter roles by name using case-insensitive equals', async () => {
+        const role = mockRoles[0];
 
         const result = await getRoles({
-            isActive: true,
+            filterBy: 'name',
+            filterOperator: 'equals',
+            filterValue: role.name.toUpperCase(),
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(role.id);
+    });
+
+    it('should filter roles by description using contains', async () => {
+        const role = mockRoles.find(
+            (item) => item.description?.trim(),
+        );
+
+        if (!role) return;
+
+        const result = await getRoles({
+            filterBy: 'description',
+            filterOperator: 'contains',
+            filterValue: role.description.slice(0, 3),
+        });
+
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
+    });
+
+    it('should filter roles by id using equals', async () => {
+        const role = mockRoles[0];
+
+        const result = await getRoles({
+            filterBy: 'id',
+            filterOperator: 'equals',
+            filterValue: String(role.id),
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(role.id);
+    });
+
+    it('should filter active roles', async () => {
+        const activeRole = mockRoles.find(
+            (role) => role.isActive === true,
+        );
+
+        if (!activeRole) return;
+
+        const result = await getRoles({
+            filterBy: 'isActive',
+            filterOperator: 'equals',
+            filterValue: 'فعال',
         });
 
         expect(
             result.data.every((role) => role.isActive === true),
         ).toBe(true);
-
+        expect(result.data.some((role) => role.id === activeRole.id)).toBe(true);
     });
 
-    it('باید نقش‌ها را بر اساس کاربر فیلتر کند', async () => {
+    it('should filter inactive roles', async () => {
+        const inactiveRole = mockRoles.find(
+            (role) => role.isActive === false,
+        );
 
-        const user = mockUsers[0];
+        if (!inactiveRole) return;
 
         const result = await getRoles({
-            userId: user.id,
+            filterBy: 'isActive',
+            filterOperator: 'equals',
+            filterValue: 'غیرفعال',
         });
 
         expect(
-            result.data.every((role) =>
-                role.userIds.includes(user.id),
-            ),
+            result.data.every((role) => role.isActive === false),
         ).toBe(true);
-
+        expect(
+            result.data.some((role) => role.id === inactiveRole.id),
+        ).toBe(true);
     });
 
-    it('باید برای شناسه کاربر ناموجود خطا بدهد', async () => {
-
-        await expect(
-            getRoles({ userId: 999999 }),
-        ).rejects.toMatchObject({
-            code: 'USER_NOT_FOUND',
-        });
-
-    });
-
-    it('باید نقش‌ها را بر اساس مجوز فیلتر کند', async () => {
-
-        const permission = mockPermissions[0];
-
+    it('should filter roles by active status using boolean string', async () => {
         const result = await getRoles({
-            permissionId: permission.id,
+            filterBy: 'isActive',
+            filterOperator: 'equals',
+            filterValue: 'true',
         });
 
         expect(
-            result.data.every((role) =>
-                role.permissionIds.includes(permission.id),
-            ),
+            result.data.every((role) => role.isActive === true),
         ).toBe(true);
-
     });
 
-    it('باید برای شناسه مجوز ناموجود خطا بدهد', async () => {
+    it('should filter roles by user name', async () => {
+        const role = mockRoles.find(
+            (item) => item.userIds?.length > 0,
+        );
 
-        await expect(
-            getRoles({ permissionId: 999999 }),
-        ).rejects.toMatchObject({
-            code: 'PERMISSION_NOT_FOUND',
+        if (!role) return;
+
+        const user = mockUsers.find(
+            (item) => role.userIds.includes(item.id),
+        );
+
+        if (!user) return;
+
+        const result = await getRoles({
+            filterBy: 'user',
+            filterOperator: 'contains',
+            filterValue: user.firstName,
         });
 
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
     });
 
-    it('باید نقش‌ها را بر اساس نام مرتب کند', async () => {
+    it('should filter roles by permission name', async () => {
+        const role = mockRoles.find(
+            (item) => item.permissionIds?.length > 0,
+        );
 
+        if (!role) return;
+
+        const permission = mockPermissions.find(
+            (item) => role.permissionIds.includes(item.id),
+        );
+
+        if (!permission) return;
+
+        const result = await getRoles({
+            filterBy: 'permission',
+            filterOperator: 'contains',
+            filterValue: permission.name.slice(0, 3),
+        });
+
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
+    });
+
+    it('should filter roles by createdAt using equals', async () => {
+        const role = mockRoles[0];
+
+        const result = await getRoles({
+            filterBy: 'createdAt',
+            filterOperator: 'equals',
+            filterValue: role.createdAt,
+        });
+
+        expect(result.data.some((item) => item.id === role.id)).toBe(true);
+    });
+
+    it('should filter roles by createdAt using greaterThan', async () => {
+        const sortedRoles = [...mockRoles].sort(
+            (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
+        );
+
+        if (sortedRoles.length < 2) return;
+
+        const filterValue = sortedRoles[0].createdAt;
+
+        const result = await getRoles({
+            filterBy: 'createdAt',
+            filterOperator: 'greaterThan',
+            filterValue,
+        });
+
+        expect(
+            result.data.every(
+                (role) => new Date(role.createdAt) > new Date(filterValue),
+            ),
+        ).toBe(true);
+    });
+
+    it('should filter roles by createdAt using lessThan', async () => {
+        const latestTimestamp = Math.max(
+            ...mockRoles.map((role) => new Date(role.createdAt).getTime()),
+        );
+
+        const filterValue = new Date(
+            latestTimestamp + 24 * 60 * 60 * 1000,
+        ).toISOString();
+
+        const result = await getRoles({
+            filterBy: 'createdAt',
+            filterOperator: 'lessThan',
+            filterValue,
+        });
+
+        expect(result.data).toHaveLength(mockRoles.length);
+
+        expect(
+            result.data.every(
+                (role) => new Date(role.createdAt) < new Date(filterValue),
+            ),
+        ).toBe(true);
+    });
+
+    it('should reject an unsupported filter field', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'unknownField',
+                filterValue: 'test',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_FIELD',
+        });
+    });
+
+    it('should reject an unsupported filter operator', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'name',
+                filterOperator: 'startsWith',
+                filterValue: 'admin',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject greaterThan operator for name', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'name',
+                filterOperator: 'greaterThan',
+                filterValue: 'admin',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject contains operator for id', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'id',
+                filterOperator: 'contains',
+                filterValue: '1',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject greaterThan operator for isActive', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'isActive',
+                filterOperator: 'greaterThan',
+                filterValue: 'true',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject invalid status filter value', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'isActive',
+                filterOperator: 'equals',
+                filterValue: 'unknown',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_VALUE',
+        });
+    });
+
+    it('should reject invalid id filter value', async () => {
+        await expect(
+            getRoles({
+                filterBy: 'id',
+                filterOperator: 'equals',
+                filterValue: 'invalid',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_VALUE',
+        });
+    });
+
+    it('should combine search and field filter', async () => {
+        const role = mockRoles[0];
+
+        const result = await getRoles({
+            search: role.name,
+            filterBy: 'name',
+            filterOperator: 'equals',
+            filterValue: role.name,
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(role.id);
+    });
+
+    it('should sort roles by name ascending', async () => {
         const result = await getRoles({
             sortBy: 'name',
             sortOrder: 'asc',
         });
 
-        const sortedNames = result.data.map((role) => role.name);
-
-        expect(sortedNames).toEqual(
-            [...sortedNames].sort((a, b) => a.localeCompare(b)),
+        const expected = [...result.data].sort((a, b) =>
+            a.name.localeCompare(b.name),
         );
 
+        expect(result.data.map((role) => role.id)).toEqual(
+            expected.map((role) => role.id),
+        );
     });
 
-    it('باید در صورت نامعتبر بودن فیلد مرتب‌سازی خطا بدهد', async () => {
+    it('should sort roles by name descending', async () => {
+        const result = await getRoles({
+            sortBy: 'name',
+            sortOrder: 'desc',
+        });
 
+        const expected = [...result.data].sort((a, b) =>
+            b.name.localeCompare(a.name),
+        );
+
+        expect(result.data.map((role) => role.id)).toEqual(
+            expected.map((role) => role.id),
+        );
+    });
+
+    it('should reject an unsupported sort field', async () => {
         await expect(
-            getRoles({ sortBy: 'invalidField' }),
+            getRoles({
+                sortBy: 'unknownField',
+            }),
         ).rejects.toMatchObject({
             code: 'INVALID_SORT_FIELD',
         });
-
     });
 
-    it('باید صفحه‌بندی را به درستی انجام دهد', async () => {
-
+    it('should paginate roles correctly', async () => {
         const result = await getRoles({
-            page: 1,
-            pageSize: 2,
+            page: 2,
+            pageSize: 3,
         });
 
+        expect(result.meta.page).toBe(2);
+        expect(result.meta.pageSize).toBe(3);
         expect(result.data).toHaveLength(
-            Math.min(2, mockRoles.length),
+            Math.min(3, Math.max(0, mockRoles.length - 3)),
         );
-
-        expect(result.meta.page).toBe(1);
-        expect(result.meta.pageSize).toBe(2);
-
-        expect(result.meta.totalPages).toBe(
-            Math.ceil(mockRoles.length / 2),
-        );
-
     });
 
+    it('should return an empty list when page is out of range', async () => {
+        const result = await getRoles({
+            page: 100,
+            pageSize: 10,
+        });
+
+        expect(result.data).toEqual([]);
+    });
 });
+
+
 
 // --------------------------------------------------
 // Get Role By ID

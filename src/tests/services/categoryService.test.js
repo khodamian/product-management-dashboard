@@ -41,129 +41,557 @@ beforeEach(() => {
 
 describe('categoryService', () => {
     // Get Categories
+
     describe('getCategories', () => {
-        it('should return all categories with productCount', async () => {
-            const response = await getCategories();
+        describe('General search', () => {
+            it('should return the categories list successfully', async () => {
+                const result = await getCategories();
 
-            expect(response.success).toBe(true);
-            expect(response.data).toHaveLength(mockCategories.length);
-
-            response.data.forEach((category) => {
-                expect(category).toHaveProperty('productCount');
-
-                expect(category.productCount).toBe(
-                    mockProducts.filter(
-                        (product) => product.categoryId === category.id,
-                    ).length,
-                );
-            });
-        });
-
-        it('should return categories with default pagination', async () => {
-            const response = await getCategories();
-
-            expect(response.data).toHaveLength(6);
-
-            expect(response.meta).toEqual({
-                total: 6,
-                page: 1,
-                pageSize: 10,
-                totalPages: 1,
-            });
-        });
-
-        it('should search categories by name', async () => {
-            const category = mockCategories[0];
-
-            const response = await getCategories({
-                search: category.name,
+                expect(result.success).toBe(true);
+                expect(result.data).toHaveLength(mockCategories.length);
+                expect(result.meta.total).toBe(mockCategories.length);
+                expect(result.meta.page).toBe(1);
+                expect(result.meta.pageSize).toBe(10);
             });
 
-            expect(response.data.length).toBeGreaterThan(0);
+            it('should search categories by name', async () => {
+                const category = mockCategories[0];
 
-            expect(
-                response.data.every((item) =>
-                    item.name.toLowerCase().includes(
-                        category.name.toLowerCase(),
+                const result = await getCategories({
+                    search: category.name,
+                });
+
+                expect(result.data.length).toBeGreaterThan(0);
+                expect(
+                    result.data.every((item) =>
+                        item.name.toLowerCase().includes(
+                            category.name.toLowerCase(),
+                        ),
                     ),
-                ),
-            ).toBe(true);
+                ).toBe(true);
+            });
+
+            it('should search categories by description', async () => {
+                const category = mockCategories.find(
+                    (item) => item.description,
+                );
+
+                const searchTerm = category.description.slice(0, 3);
+
+                const result = await getCategories({
+                    search: searchTerm,
+                });
+
+                expect(result.data.length).toBeGreaterThan(0);
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+            });
+
+            it('should be case-insensitive when searching', async () => {
+                const category = mockCategories[0];
+
+                const result = await getCategories({
+                    search: category.name.toUpperCase(),
+                });
+
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+            });
+
+            it('should return an empty list when no category matches search', async () => {
+                const result = await getCategories({
+                    search: 'non-existing-category',
+                });
+
+                expect(result.data).toEqual([]);
+                expect(result.meta.total).toBe(0);
+            });
+
+            it('should ignore leading and trailing spaces in search', async () => {
+                const category = mockCategories[0];
+
+                const result = await getCategories({
+                    search: `  ${category.name}  `,
+                });
+
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+            });
+
+            it('should reject a non-string search value', async () => {
+                await expect(
+                    getCategories({ search: 123 }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_SEARCH',
+                });
+            });
         });
 
-        it('should search categories by description', async () => {
-            const category = mockCategories.find(
-                (item) => item.description,
-            );
+        describe('Text filters', () => {
+            it('should filter categories by name using contains', async () => {
+                const category = mockCategories[0];
+                const filterValue = category.name.slice(0, 3);
 
-            const response = await getCategories({
-                search: category.description,
+                const result = await getCategories({
+                    filterBy: 'name',
+                    filterOperator: 'contains',
+                    filterValue,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+
+                expect(
+                    result.data.every((item) =>
+                        item.name.toLowerCase().includes(
+                            filterValue.toLowerCase(),
+                        ),
+                    ),
+                ).toBe(true);
             });
 
-            expect(response.data.length).toBeGreaterThan(0);
+            it('should filter categories by name using equals', async () => {
+                const category = mockCategories[0];
 
-            expect(
-                response.data.some(
-                    (item) => item.id === category.id,
-                ),
-            ).toBe(true);
+                const result = await getCategories({
+                    filterBy: 'name',
+                    filterOperator: 'equals',
+                    filterValue: category.name,
+                });
+
+                expect(result.data).toHaveLength(1);
+                expect(result.data[0].id).toBe(category.id);
+            });
+
+            it('should perform case-insensitive exact matching for name', async () => {
+                const category = mockCategories[0];
+
+                const result = await getCategories({
+                    filterBy: 'name',
+                    filterOperator: 'equals',
+                    filterValue: category.name.toUpperCase(),
+                });
+
+                expect(result.data).toHaveLength(1);
+                expect(result.data[0].id).toBe(category.id);
+            });
+
+            it('should filter categories by description using contains', async () => {
+                const category = mockCategories.find(
+                    (item) => item.description,
+                );
+
+                const filterValue = category.description.slice(0, 3);
+
+                const result = await getCategories({
+                    filterBy: 'description',
+                    filterOperator: 'contains',
+                    filterValue,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+            });
+
+            it('should filter categories by description using equals', async () => {
+                const category = mockCategories.find(
+                    (item) => item.description,
+                );
+
+                const result = await getCategories({
+                    filterBy: 'description',
+                    filterOperator: 'equals',
+                    filterValue: category.description,
+                });
+
+                expect(
+                    result.data.some((item) => item.id === category.id),
+                ).toBe(true);
+            });
         });
 
-        it('should return an empty array when no category matches the search', async () => {
-            const response = await getCategories({
-                search: 'non-existing-category',
+        describe('ID filter', () => {
+            it('should filter categories by ID using equals', async () => {
+                const category = mockCategories[0];
+
+                const result = await getCategories({
+                    filterBy: 'id',
+                    filterOperator: 'equals',
+                    filterValue: category.id,
+                });
+
+                expect(result.data).toHaveLength(1);
+                expect(result.data[0].id).toBe(category.id);
             });
 
-            expect(response.data).toEqual([]);
+            it('should reject an invalid ID filter value', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'id',
+                        filterOperator: 'equals',
+                        filterValue: 'invalid',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_VALUE',
+                });
+            });
 
-            expect(response.meta.total).toBe(0);
+            it('should reject greaterThan operator for ID', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'id',
+                        filterOperator: 'greaterThan',
+                        filterValue: 1,
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_OPERATOR',
+                });
+            });
         });
 
-        it('should paginate categories correctly', async () => {
-            const response = await getCategories({
-                page: 2,
-                pageSize: 2,
+        describe('Product count filter', () => {
+            it('should filter categories by productCount using equals', async () => {
+                const result = await getCategories({
+                    filterBy: 'productCount',
+                    filterOperator: 'equals',
+                    filterValue: 0,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(
+                    result.data.every(
+                        (category) => category.productCount === 0,
+                    ),
+                ).toBe(true);
             });
 
-            expect(response.data).toHaveLength(2);
+            it('should filter categories by productCount using greaterThan', async () => {
+                const result = await getCategories({
+                    filterBy: 'productCount',
+                    filterOperator: 'greaterThan',
+                    filterValue: 0,
+                    pageSize: mockCategories.length,
+                });
 
-            expect(response.meta).toEqual({
-                total: 6,
-                page: 2,
-                pageSize: 2,
-                totalPages: 3,
+                expect(result.data.length).toBeGreaterThan(0);
+
+                expect(
+                    result.data.every(
+                        (category) => category.productCount > 0,
+                    ),
+                ).toBe(true);
+            });
+
+            it('should filter categories by productCount using lessThan', async () => {
+                const result = await getCategories({
+                    filterBy: 'productCount',
+                    filterOperator: 'lessThan',
+                    filterValue: 100,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(
+                    result.data.every(
+                        (category) => category.productCount < 100,
+                    ),
+                ).toBe(true);
+            });
+
+            it('should reject contains operator for productCount', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'productCount',
+                        filterOperator: 'contains',
+                        filterValue: 1,
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_OPERATOR',
+                });
+            });
+
+            it('should reject a negative productCount filter value', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'productCount',
+                        filterOperator: 'equals',
+                        filterValue: -1,
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_VALUE',
+                });
+            });
+
+            it('should reject a non-numeric productCount filter value', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'productCount',
+                        filterOperator: 'equals',
+                        filterValue: 'invalid',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_VALUE',
+                });
             });
         });
 
-        it('should sort categories by name in ascending order', async () => {
-            const response = await getCategories({
-                sortBy: 'name',
-                sortOrder: 'asc',
+        describe('Date filters', () => {
+            it('should filter categories by createdAt using greaterThan', async () => {
+                const latestTimestamp = Math.max(
+                    ...mockCategories.map((category) =>
+                        new Date(category.createdAt).getTime(),
+                    ),
+                );
+
+                const filterValue = new Date(
+                    latestTimestamp - 24 * 60 * 60 * 1000,
+                ).toISOString();
+
+                const result = await getCategories({
+                    filterBy: 'createdAt',
+                    filterOperator: 'greaterThan',
+                    filterValue,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(result.data.length).toBeGreaterThan(0);
+
+                expect(
+                    result.data.every(
+                        (category) =>
+                            new Date(category.createdAt) >
+                            new Date(filterValue),
+                    ),
+                ).toBe(true);
             });
 
-            const names = response.data.map(
-                (category) => category.name,
-            );
+            it('should filter categories by createdAt using lessThan', async () => {
+                const latestTimestamp = Math.max(
+                    ...mockCategories.map((category) =>
+                        new Date(category.createdAt).getTime(),
+                    ),
+                );
 
-            expect(names).toEqual(
-                [...names].sort((a, b) => a.localeCompare(b)),
-            );
+                const filterValue = new Date(
+                    latestTimestamp + 24 * 60 * 60 * 1000,
+                ).toISOString();
+
+                const result = await getCategories({
+                    filterBy: 'createdAt',
+                    filterOperator: 'lessThan',
+                    filterValue,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(result.data).toHaveLength(mockCategories.length);
+
+                expect(
+                    result.data.every(
+                        (category) =>
+                            new Date(category.createdAt) <
+                            new Date(filterValue),
+                    ),
+                ).toBe(true);
+            });
+
+            it('should filter categories by updatedAt using greaterThan', async () => {
+                const latestTimestamp = Math.max(
+                    ...mockCategories.map((category) =>
+                        new Date(category.updatedAt).getTime(),
+                    ),
+                );
+
+                const filterValue = new Date(
+                    latestTimestamp - 24 * 60 * 60 * 1000,
+                ).toISOString();
+
+                const result = await getCategories({
+                    filterBy: 'updatedAt',
+                    filterOperator: 'greaterThan',
+                    filterValue,
+                    pageSize: mockCategories.length,
+                });
+
+                expect(result.data.length).toBeGreaterThan(0);
+
+                expect(
+                    result.data.every(
+                        (category) =>
+                            new Date(category.updatedAt) >
+                            new Date(filterValue),
+                    ),
+                ).toBe(true);
+            });
+
+            it('should reject an invalid date filter value', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'createdAt',
+                        filterOperator: 'greaterThan',
+                        filterValue: 'invalid-date',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_VALUE',
+                });
+            });
+
+            it('should reject contains operator for date filters', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'createdAt',
+                        filterOperator: 'contains',
+                        filterValue: '2026',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_OPERATOR',
+                });
+            });
         });
 
-        it('should sort categories by productCount in descending order', async () => {
-            const response = await getCategories({
-                sortBy: 'productCount',
-                sortOrder: 'desc',
+        describe('Filter validation', () => {
+            it('should reject an invalid filter field', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'invalidField',
+                        filterValue: 'test',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_FIELD',
+                });
             });
 
-            const counts = response.data.map(
-                (category) => category.productCount,
-            );
+            it('should reject an invalid filter operator', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'name',
+                        filterOperator: 'invalidOperator',
+                        filterValue: 'test',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_OPERATOR',
+                });
+            });
 
-            expect(counts).toEqual(
-                [...counts].sort((a, b) => b - a),
-            );
+            it('should reject an empty filter value', async () => {
+                await expect(
+                    getCategories({
+                        filterBy: 'name',
+                        filterValue: '',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_FILTER_VALUE',
+                });
+            });
+        });
+
+        describe('Combined search and filter', () => {
+            it('should apply search and filter simultaneously', async () => {
+                const category = mockCategories.find(
+                    (item) => item.description,
+                );
+
+                const result = await getCategories({
+                    search: category.name,
+                    filterBy: 'name',
+                    filterOperator: 'equals',
+                    filterValue: category.name,
+                });
+
+                expect(result.data).toHaveLength(1);
+                expect(result.data[0].id).toBe(category.id);
+            });
+        });
+
+        describe('Sorting', () => {
+            it('should sort categories by name in ascending order', async () => {
+                const result = await getCategories({
+                    sortBy: 'name',
+                    sortOrder: 'asc',
+                    pageSize: mockCategories.length,
+                });
+
+                for (let i = 1; i < result.data.length; i++) {
+                    expect(
+                        result.data[i - 1].name <= result.data[i].name,
+                    ).toBe(true);
+                }
+            });
+
+            it('should sort categories by productCount in descending order', async () => {
+                const result = await getCategories({
+                    sortBy: 'productCount',
+                    sortOrder: 'desc',
+                    pageSize: mockCategories.length,
+                });
+
+                for (let i = 1; i < result.data.length; i++) {
+                    expect(
+                        result.data[i - 1].productCount >=
+                        result.data[i].productCount,
+                    ).toBe(true);
+                }
+            });
+
+            it('should reject an invalid sort field', async () => {
+                await expect(
+                    getCategories({
+                        sortBy: 'invalidField',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_SORT_FIELD',
+                });
+            });
+
+            it('should reject an invalid sort order', async () => {
+                await expect(
+                    getCategories({
+                        sortOrder: 'invalid',
+                    }),
+                ).rejects.toMatchObject({
+                    code: 'INVALID_SORT_ORDER',
+                });
+            });
+        });
+
+        describe('Pagination', () => {
+            it('should return the first page of categories', async () => {
+                const result = await getCategories({
+                    page: 1,
+                    pageSize: 2,
+                });
+
+                expect(result.data).toHaveLength(2);
+                expect(result.meta.page).toBe(1);
+                expect(result.meta.pageSize).toBe(2);
+            });
+
+            it('should return the second page of categories', async () => {
+                const result = await getCategories({
+                    page: 2,
+                    pageSize: 2,
+                });
+
+                expect(result.data).toHaveLength(2);
+                expect(result.meta.page).toBe(2);
+            });
+
+            it('should return an empty list for an out-of-range page', async () => {
+                const result = await getCategories({
+                    page: 100,
+                    pageSize: 2,
+                });
+
+                expect(result.data).toEqual([]);
+            });
         });
     });
+
 
     // Get Category By ID
     describe('getCategoryById', () => {

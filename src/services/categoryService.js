@@ -2,6 +2,7 @@
 import { mockCategories } from '../mock/categories';
 import { mockProducts } from '../mock/products';
 import { mockUsers } from '../mock/users';
+import { compareValues } from '../utils/filtering/compareValues';
 
 // Create Response
 const createResponse = (data, message = '', meta = null) => ({
@@ -64,10 +65,7 @@ const validateActorId = (actorId) => {
     const userExists = mockUsers.some((user) => user.id === normalizedActorId,);
 
     if (!userExists) {
-        throw createCategoryError(
-            'کاربر ثبت‌کننده یا ویرایش‌کننده یافت نشد.',
-            'USER_NOT_FOUND',
-        );
+        throw createCategoryError('کاربر ثبت‌کننده یا ویرایش‌کننده یافت نشد.', 'USER_NOT_FOUND',);
     }
 
     return normalizedActorId;
@@ -124,101 +122,205 @@ const validateCategoryDescription = (description) => {
 
 // Validate Payload
 const validatePayload = (payload) => {
-    if (
-        payload === null ||
-        typeof payload !== 'object' ||
-        Array.isArray(payload)
-    ) {
-        throw createCategoryError(
-            'اطلاعات ارسالی دسته‌بندی نامعتبر است.',
-            'INVALID_CATEGORY_PAYLOAD',
-        );
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw createCategoryError('اطلاعات ارسالی دسته‌بندی نامعتبر است.', 'INVALID_CATEGORY_PAYLOAD',);
     }
 };
 
 // Get Categories
 export const getCategories = async ({
     search = '',
+    filterBy = '',
+    filterOperator = 'contains',
+    filterValue = '',
     page = 1,
     pageSize = 10,
     sortBy = 'createdAt',
     sortOrder = 'desc',
 } = {}) => {
+    try {
+        if (typeof search !== 'string') {
+            throw createCategoryError('عبارت جست‌وجو باید از نوع رشته باشد.', 'INVALID_SEARCH',);
+        }
 
-    if (typeof search !== 'string') {
-        throw createCategoryError('عبارت جست‌وجو باید از نوع رشته باشد.', 'INVALID_SEARCH',);
-    }
+        const allowedFilterFields = [
+            'id',
+            'name',
+            'description',
+            'productCount',
+            'createdAt',
+            'updatedAt',
+        ];
 
-    let categories = mockCategories.map(getCategoryWithProductCount,);
+        if (filterBy && !allowedFilterFields.includes(filterBy)) {
+            throw createCategoryError(
+                'فیلد انتخاب‌شده برای فیلتر معتبر نیست.',
+                'INVALID_FILTER_FIELD',
+            );
+        }
 
-    // Search
-    if (search.trim()) {
+        let categories = mockCategories.map(getCategoryWithProductCount,);
+
+        // Search
         const normalizedSearch = normalizeText(search);
 
-        categories = categories.filter(
-            (category) =>
-                normalizeText(category.name).includes(normalizedSearch) ||
-                normalizeText(category.description).includes(normalizedSearch),
-        );
-    }
+        if (normalizedSearch) {
+            categories = categories.filter(
+                (category) =>
+                    normalizeText(category.name).includes(normalizedSearch,) ||
+                    normalizeText(category.description).includes(normalizedSearch,),
+            );
+        }
 
-    // Sort
-    // Sort
-    const allowedSortFields = [
-        'id',
-        'name',
-        'productCount',
-        'createdAt',
-        'updatedAt',
-    ];
+        // Filter
+        if (filterBy) {
+            const allowedOperators = [
+                'contains',
+                'equals',
+                'greaterThan',
+                'lessThan',
+            ];
 
-    if (allowedSortFields.includes(sortBy)) {
+            if (!allowedOperators.includes(filterOperator)) {
+                throw createCategoryError('عملگر فیلتر معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+            }
+
+            if (filterValue === '' || filterValue === null || filterValue === undefined) {
+                throw createCategoryError('مقدار فیلتر الزامی است.', 'INVALID_FILTER_VALUE',);
+            }
+
+            if (filterBy === 'id') {
+                if (filterOperator !== 'equals') {
+                    throw createCategoryError('برای شناسه فقط عملگر equals مجاز است.', 'INVALID_FILTER_OPERATOR',);
+                }
+
+                const normalizedId = Number(filterValue);
+
+                if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+                    throw createCategoryError('شناسه فیلتر باید یک عدد صحیح مثبت باشد.', 'INVALID_FILTER_VALUE',);
+                }
+
+                categories = categories.filter((category) =>
+                    compareValues(category.id, normalizedId, filterOperator,),
+                );
+            } else if (filterBy === 'productCount') {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
+                    throw createCategoryError(
+                        'عملگر انتخاب‌شده برای تعداد محصولات معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                const normalizedValue = Number(filterValue);
+
+                if (!Number.isInteger(normalizedValue) || normalizedValue < 0) {
+                    throw createCategoryError('مقدار فیلتر باید یک عدد صحیح غیرمنفی باشد.', 'INVALID_FILTER_VALUE',);
+                }
+
+                categories = categories.filter((category) =>
+                    compareValues(category.productCount, normalizedValue, filterOperator,),
+                );
+            } else if (['createdAt', 'updatedAt'].includes(filterBy)) {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
+                    throw createCategoryError('عملگر انتخاب‌شده برای تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+                }
+
+                const normalizedTimestamp = Date.parse(filterValue);
+
+                if (Number.isNaN(normalizedTimestamp)) {
+                    throw createCategoryError('مقدار تاریخ فیلتر معتبر نیست.', 'INVALID_FILTER_VALUE',);
+                }
+
+                categories = categories.filter((category) => {
+                    const actualTimestamp = Date.parse(category[filterBy],);
+
+                    return (
+                        !Number.isNaN(actualTimestamp) &&
+                        compareValues(actualTimestamp, normalizedTimestamp, filterOperator,)
+                    );
+                });
+            } else {
+                if (!['contains', 'equals'].includes(filterOperator)) {
+                    throw createCategoryError(
+                        'عملگر انتخاب‌شده برای فیلتر متنی معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
+
+                categories = categories.filter((category) =>
+                    compareValues(category[filterBy], filterValue, filterOperator,),
+                );
+            }
+        }
+
+        // Sort
+        const allowedSortFields = [
+            'id',
+            'name',
+            'productCount',
+            'createdAt',
+            'updatedAt',
+        ];
+
+        if (!allowedSortFields.includes(sortBy)) {
+            throw createCategoryError('فیلد مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
+        }
+
+        if (!['asc', 'desc'].includes(sortOrder)) {
+            throw createCategoryError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
+        }
+
         categories.sort((a, b) => {
             const valueA = a[sortBy];
             const valueB = b[sortBy];
 
-            // Keep empty values at the end in both sort directions
             const isEmptyA = valueA === null || valueA === undefined;
+
             const isEmptyB = valueB === null || valueB === undefined;
 
+            // Keep empty values at the end in both sort directions
             if (isEmptyA && isEmptyB) return 0;
             if (isEmptyA) return 1;
             if (isEmptyB) return -1;
 
-            let comparison = 0;
+            const comparison = valueA < valueB ? -1 : valueA > valueB ? 1 : 0;
 
-            if (typeof valueA === 'string' && typeof valueB === 'string') {
-                comparison = valueA.localeCompare(valueB);
-            } else {
-                comparison = valueA - valueB;
-            }
-
-            return sortOrder === 'asc' ? comparison : -comparison;
+            return sortOrder === 'asc'
+                ? comparison
+                : -comparison;
         });
+
+        // Pagination
+        const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
+
+        const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
+
+        const total = categories.length;
+        const totalPages = Math.ceil(total / normalizedPageSize,);
+
+        const startIndex = (normalizedPage - 1) * normalizedPageSize;
+
+        categories = categories.slice(startIndex, startIndex + normalizedPageSize,);
+
+        return createResponse(
+            categories,
+            'فهرست دسته‌بندی‌ها با موفقیت دریافت شد.',
+            {
+                total,
+                page: normalizedPage,
+                pageSize: normalizedPageSize,
+                totalPages,
+            },
+        );
+    } catch (error) {
+        if (error.code) {
+            throw error;
+        }
+
+        throw createCategoryError('دریافت فهرست دسته‌بندی‌ها با خطا مواجه شد.', 'GET_CATEGORIES_FAILED', error,);
     }
-
-    // Pagination
-    const normalizedPage = Math.max(1, Math.floor(Number(page) || 1));
-    const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
-
-    const total = categories.length;
-    const totalPages = Math.ceil(total / normalizedPageSize);
-
-    const startIndex = (normalizedPage - 1) * normalizedPageSize;
-
-    categories = categories.slice(startIndex, startIndex + normalizedPageSize,);
-
-    return createResponse(
-        categories,
-        '',
-        {
-            total,
-            page: normalizedPage,
-            pageSize: normalizedPageSize,
-            totalPages,
-        },
-    );
 };
+
 
 // Get Category By ID
 export const getCategoryById = async (categoryId) => {

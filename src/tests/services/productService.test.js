@@ -1,4 +1,4 @@
-
+import { mockCategories } from '../../mock/categories';
 import {
     describe,
     it,
@@ -59,227 +59,749 @@ const validActorId = 1;
 // ==================================================
 
 describe('getProducts', () => {
-    it('باید فهرست محصولات را دریافت کند', async () => {
-        const result = await getProducts();
+    describe('General search', () => {
+        it('should return the products list successfully', async () => {
+            const result = await getProducts();
 
-        expect(result.success).toBe(true);
-        expect(result.data).toHaveLength(10);
-        expect(result.meta.total).toBe(mockProducts.length);
-        expect(result.meta.page).toBe(1);
-        expect(result.meta.pageSize).toBe(10);
-        expect(result.data[0]).toHaveProperty('images');
-    });
-
-    it('باید اطلاعات صفحه‌بندی را برگرداند', async () => {
-        const result = await getProducts({
-            page: 1,
-            pageSize: 5,
+            expect(result.success).toBe(true);
+            expect(result.data).toHaveLength(10);
+            expect(result.meta.total).toBe(mockProducts.length);
         });
 
-        expect(result.data).toHaveLength(5);
-        expect(result.meta).toMatchObject({
-            total: 12,
-            page: 1,
-            pageSize: 5,
-            totalPages: 3,
-        });
-    });
+        it('should search products by name', async () => {
+            const product = mockProducts[0];
 
-    it('باید صفحه دوم را به‌درستی دریافت کند', async () => {
-        const result = await getProducts({
-            page: 2,
-            pageSize: 5,
-        });
+            const result = await getProducts({
+                search: product.name,
+                pageSize: mockProducts.length,
+            });
 
-        expect(result.data).toHaveLength(5);
-        expect(result.meta.page).toBe(2);
-    });
-
-    it('باید محصول را بر اساس نام جست‌وجو کند', async () => {
-        const result = await getProducts({
-            search: 'MacBook',
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every((item) =>
+                    item.name.toLowerCase().includes(
+                        product.name.toLowerCase(),
+                    ),
+                ),
+            ).toBe(true);
         });
 
-        expect(result.data).toHaveLength(1);
-        expect(result.data[0].name).toBe('MacBook Pro 14');
-    });
+        it('should search products by code', async () => {
+            const product = mockProducts[0];
 
-    it('باید جست‌وجو را بدون حساسیت به حروف بزرگ و کوچک انجام دهد', async () => {
-        const result = await getProducts({
-            search: 'macbook',
+            const result = await getProducts({
+                search: product.code,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every((item) =>
+                    item.code.toLowerCase().includes(
+                        product.code.toLowerCase(),
+                    ),
+                ),
+            ).toBe(true);
         });
 
-        expect(result.data).toHaveLength(1);
-    });
+        it('should search products by description', async () => {
+            const product = mockProducts.find(
+                (item) => item.description,
+            );
 
-    it('باید محصول را بر اساس کد جست‌وجو کند', async () => {
-        const result = await getProducts({
-            search: 'LAP-001',
+            const result = await getProducts({
+                search: product.description,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
         });
 
-        expect(result.data).toHaveLength(1);
-        expect(result.data[0].code).toBe('LAP-001');
-    });
+        it('should be case-insensitive when searching', async () => {
+            const product = mockProducts[0];
 
-    it('باید محصول را بر اساس توضیحات جست‌وجو کند', async () => {
-        const result = await getProducts({
-            search: 'اپل',
+            const result = await getProducts({
+                search: product.name.toUpperCase(),
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
         });
 
-        expect(result.data.length).toBeGreaterThan(0);
-    });
+        it('should return an empty list when no product matches search', async () => {
+            const result = await getProducts({
+                search: 'non-existing-product',
+            });
 
-    it('باید جست‌وجوی نامعتبر را رد کند', async () => {
-        await expect(
-            getProducts({ search: 123 }),
-        ).rejects.toMatchObject({
-            code: 'INVALID_SEARCH',
-        });
-    });
-
-    it('باید محصولات را بر اساس دسته‌بندی فیلتر کند', async () => {
-        const result = await getProducts({
-            categoryId: 1,
+            expect(result.data).toHaveLength(0);
+            expect(result.meta.total).toBe(0);
         });
 
-        expect(result.data.length).toBe(3);
+        it('should ignore leading and trailing spaces in search', async () => {
+            const product = mockProducts[0];
 
-        expect(
-            result.data.every(
-                (product) => product.categoryId === 1,
-            ),
-        ).toBe(true);
-    });
+            const result = await getProducts({
+                search: `  ${product.name}  `,
+                pageSize: mockProducts.length,
+            });
 
-    it('باید دسته‌بندی ناموجود را رد کند', async () => {
-        await expect(
-            getProducts({ categoryId: 999999 }),
-        ).rejects.toMatchObject({
-            code: 'CATEGORY_NOT_FOUND',
+            expect(result.data.length).toBeGreaterThan(0);
+        });
+
+        it('should reject a non-string search value', async () => {
+            await expect(
+                getProducts({ search: 123 }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_SEARCH',
+            });
         });
     });
 
-    it('باید حداقل قیمت را اعمال کند', async () => {
-        const result = await getProducts({
-            minPrice: 100000000,
+    describe('Text filters', () => {
+        it('should filter products by name using contains', async () => {
+            const product = mockProducts[0];
+
+            const result = await getProducts({
+                filterBy: 'name',
+                filterOperator: 'contains',
+                filterValue: product.name.slice(0, 3),
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every((item) =>
+                    item.name
+                        .toLowerCase()
+                        .includes(product.name.slice(0, 3).toLowerCase()),
+                ),
+            ).toBe(true);
         });
 
-        expect(
-            result.data.every(
-                (product) => product.price >= 100000000,
-            ),
-        ).toBe(true);
-    });
+        it('should filter products by name using equals', async () => {
+            const product = mockProducts[0];
 
-    it('باید حداکثر قیمت را اعمال کند', async () => {
-        const result = await getProducts({
-            maxPrice: 10000000,
+            const result = await getProducts({
+                filterBy: 'name',
+                filterOperator: 'equals',
+                filterValue: product.name,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data).toHaveLength(1);
+            expect(result.data[0].name).toBe(product.name);
         });
 
-        expect(
-            result.data.every(
-                (product) => product.price <= 10000000,
-            ),
-        ).toBe(true);
-    });
+        it('should perform case-insensitive exact matching for name', async () => {
+            const product = mockProducts[0];
 
-    it('باید بازه قیمت نامعتبر را رد کند', async () => {
-        await expect(
-            getProducts({
-                minPrice: 10000000,
-                maxPrice: 5000000,
-            }),
-        ).rejects.toMatchObject({
-            code: 'INVALID_PRICE_RANGE',
-        });
-    });
+            const result = await getProducts({
+                filterBy: 'name',
+                filterOperator: 'equals',
+                filterValue: product.name.toUpperCase(),
+                pageSize: mockProducts.length,
+            });
 
-    it('باید محصولات دارای موجودی را فیلتر کند', async () => {
-        mockProducts[0].stockQuantity = 0;
-
-        const result = await getProducts({
-            inStock: true,
+            expect(result.data).toHaveLength(1);
         });
 
-        expect(
-            result.data.every(
-                (product) => product.stockQuantity > 0,
-            ),
-        ).toBe(true);
-    });
+        it('should filter products by code using contains', async () => {
+            const product = mockProducts[0];
 
-    it('باید محصولات بدون موجودی را فیلتر کند', async () => {
-        mockProducts[0].stockQuantity = 0;
+            const result = await getProducts({
+                filterBy: 'code',
+                filterOperator: 'contains',
+                filterValue: product.code.slice(0, 3),
+                pageSize: mockProducts.length,
+            });
 
-        const result = await getProducts({
-            inStock: false,
+            expect(result.data.length).toBeGreaterThan(0);
         });
 
-        expect(result.data).toHaveLength(1);
-        expect(result.data[0].stockQuantity).toBe(0);
-    });
+        it('should filter products by description using contains', async () => {
+            const product = mockProducts.find(
+                (item) => item.description,
+            );
 
-    it('باید فیلتر موجودی نامعتبر را رد کند', async () => {
-        await expect(
-            getProducts({ inStock: 'true' }),
-        ).rejects.toMatchObject({
-            code: 'INVALID_STOCK_FILTER',
+            const result = await getProducts({
+                filterBy: 'description',
+                filterOperator: 'contains',
+                filterValue: product.description.slice(0, 5),
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
         });
     });
 
-    it('باید محصولات را به‌صورت صعودی مرتب کند', async () => {
-        const result = await getProducts({
-            sortBy: 'price',
-            sortOrder: 'asc',
-            pageSize: 20,
+    describe('ID filter', () => {
+        it('should filter products by ID using equals', async () => {
+            const product = mockProducts[0];
+
+            const result = await getProducts({
+                filterBy: 'id',
+                filterOperator: 'equals',
+                filterValue: product.id,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data).toHaveLength(1);
+            expect(result.data[0].id).toBe(product.id);
         });
 
-        const prices = result.data.map(
-            (product) => product.price,
-        );
-
-        expect(prices).toEqual(
-            [...prices].sort((a, b) => a - b),
-        );
-    });
-
-    it('باید محصولات را به‌صورت نزولی مرتب کند', async () => {
-        const result = await getProducts({
-            sortBy: 'price',
-            sortOrder: 'desc',
-            pageSize: 20,
+        it('should reject an invalid ID filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'id',
+                    filterOperator: 'equals',
+                    filterValue: 'invalid',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
         });
 
-        const prices = result.data.map(
-            (product) => product.price,
-        );
-
-        expect(prices).toEqual(
-            [...prices].sort((a, b) => b - a),
-        );
+        it('should reject greaterThan operator for ID', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'id',
+                    filterOperator: 'greaterThan',
+                    filterValue: 1,
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
     });
 
-    it('باید در صورت دریافت sortBy نامعتبر، بدون مرتب‌سازی اختصاصی ادامه دهد', async () => {
-        const result = await getProducts({
-            sortBy: 'invalidField',
-            pageSize: 20,
+    describe('Price filter', () => {
+        it('should filter products by price using equals', async () => {
+            const product = mockProducts[0];
+
+            const result = await getProducts({
+                filterBy: 'price',
+                filterOperator: 'equals',
+                filterValue: product.price,
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (item) => item.price === product.price,
+                ),
+            ).toBe(true);
         });
 
-        expect(result.success).toBe(true);
-        expect(result.data).toHaveLength(12);
+        it('should filter products by price using greaterThan', async () => {
+            const minPrice = Math.min(
+                ...mockProducts.map((item) => item.price),
+            );
+
+            const result = await getProducts({
+                filterBy: 'price',
+                filterOperator: 'greaterThan',
+                filterValue: minPrice,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every((item) => item.price > minPrice),
+            ).toBe(true);
+        });
+
+        it('should filter products by price using lessThan', async () => {
+            const maxPrice = Math.max(
+                ...mockProducts.map((item) => item.price),
+            );
+
+            const result = await getProducts({
+                filterBy: 'price',
+                filterOperator: 'lessThan',
+                filterValue: maxPrice,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every((item) => item.price < maxPrice),
+            ).toBe(true);
+        });
+
+        it('should reject contains operator for price', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'price',
+                    filterOperator: 'contains',
+                    filterValue: 100,
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+
+        it('should reject a negative price filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'price',
+                    filterOperator: 'equals',
+                    filterValue: -100,
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+
+        it('should reject a non-numeric price filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'price',
+                    filterOperator: 'equals',
+                    filterValue: 'invalid',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
     });
 
-    it('نباید اطلاعات Mock را هنگام دریافت محصولات تغییر دهد', async () => {
-        const productsBefore = structuredClone(mockProducts);
-        const imagesBefore = structuredClone(mockProductImages);
+    describe('Stock quantity filter', () => {
+        it('should filter products by stockQuantity using equals', async () => {
+            const product = mockProducts[0];
 
-        await getProducts();
+            const result = await getProducts({
+                filterBy: 'stockQuantity',
+                filterOperator: 'equals',
+                filterValue: product.stockQuantity,
+                pageSize: mockProducts.length,
+            });
 
-        expect(mockProducts).toEqual(productsBefore);
-        expect(mockProductImages).toEqual(imagesBefore);
+            expect(
+                result.data.every(
+                    (item) =>
+                        item.stockQuantity === product.stockQuantity,
+                ),
+            ).toBe(true);
+        });
+
+        it('should filter products by stockQuantity using greaterThan', async () => {
+            const minStock = Math.min(
+                ...mockProducts.map((item) => item.stockQuantity),
+            );
+
+            const result = await getProducts({
+                filterBy: 'stockQuantity',
+                filterOperator: 'greaterThan',
+                filterValue: minStock,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity > minStock,
+                ),
+            ).toBe(true);
+        });
+
+        it('should filter products by stockQuantity using lessThan', async () => {
+            const maxStock = Math.max(
+                ...mockProducts.map((item) => item.stockQuantity),
+            );
+
+            const result = await getProducts({
+                filterBy: 'stockQuantity',
+                filterOperator: 'lessThan',
+                filterValue: maxStock,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity < maxStock,
+                ),
+            ).toBe(true);
+        });
+
+        it('should reject a negative stock quantity filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'stockQuantity',
+                    filterOperator: 'equals',
+                    filterValue: -1,
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+    });
+
+    describe('In-stock filter', () => {
+        it('should return products that are in stock', async () => {
+            const result = await getProducts({
+                filterBy: 'inStock',
+                filterOperator: 'equals',
+                filterValue: 'true',
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity > 0,
+                ),
+            ).toBe(true);
+        });
+
+        it('should return products that are out of stock', async () => {
+            const result = await getProducts({
+                filterBy: 'inStock',
+                filterOperator: 'equals',
+                filterValue: 'false',
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity === 0,
+                ),
+            ).toBe(true);
+        });
+
+        it('should accept Persian in-stock value', async () => {
+            const result = await getProducts({
+                filterBy: 'inStock',
+                filterOperator: 'equals',
+                filterValue: 'موجود',
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity > 0,
+                ),
+            ).toBe(true);
+        });
+
+        it('should accept Persian out-of-stock value', async () => {
+            const result = await getProducts({
+                filterBy: 'inStock',
+                filterOperator: 'equals',
+                filterValue: 'ناموجود',
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (item) => item.stockQuantity === 0,
+                ),
+            ).toBe(true);
+        });
+
+        it('should reject an invalid inStock filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'inStock',
+                    filterOperator: 'equals',
+                    filterValue: 'unknown',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+
+        it('should reject greaterThan operator for inStock', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'inStock',
+                    filterOperator: 'greaterThan',
+                    filterValue: true,
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+    });
+
+    describe('Category filter', () => {
+        it('should filter products by category using equals', async () => {
+            const category = mockCategories.find((item) =>
+                mockProducts.some(
+                    (product) => product.categoryId === item.id,
+                ),
+            );
+
+            const result = await getProducts({
+                filterBy: 'category',
+                filterOperator: 'equals',
+                filterValue: category.name,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every(
+                    (product) => product.categoryId === category.id,
+                ),
+            ).toBe(true);
+        });
+
+        it('should filter products by category using contains', async () => {
+            const category = mockCategories.find((item) =>
+                mockProducts.some(
+                    (product) => product.categoryId === item.id,
+                ),
+            );
+
+            const result = await getProducts({
+                filterBy: 'category',
+                filterOperator: 'contains',
+                filterValue: category.name.slice(0, 3),
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every(
+                    (product) => product.categoryId === category.id,
+                ),
+            ).toBe(true);
+        });
+
+        it('should return an empty list for a non-existing category', async () => {
+            const result = await getProducts({
+                filterBy: 'category',
+                filterOperator: 'equals',
+                filterValue: 'Non-existing category',
+            });
+
+            expect(result.data).toHaveLength(0);
+        });
+    });
+
+    describe('Date filters', () => {
+        it('should filter products by createdAt using greaterThan', async () => {
+            const timestamps = mockProducts.map(
+                (item) => Date.parse(item.createdAt),
+            );
+
+            const filterValue = new Date(
+                Math.min(...timestamps) - 24 * 60 * 60 * 1000,
+            ).toISOString();
+
+            const result = await getProducts({
+                filterBy: 'createdAt',
+                filterOperator: 'greaterThan',
+                filterValue,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data).toHaveLength(mockProducts.length);
+            expect(
+                result.data.every(
+                    (item) =>
+                        Date.parse(item.createdAt) >
+                        Date.parse(filterValue),
+                ),
+            ).toBe(true);
+        });
+
+        it('should filter products by createdAt using lessThan', async () => {
+            const timestamps = mockProducts.map(
+                (item) => Date.parse(item.createdAt),
+            );
+
+            const filterValue = new Date(
+                Math.max(...timestamps) + 24 * 60 * 60 * 1000,
+            ).toISOString();
+
+            const result = await getProducts({
+                filterBy: 'createdAt',
+                filterOperator: 'lessThan',
+                filterValue,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data).toHaveLength(mockProducts.length);
+            expect(
+                result.data.every(
+                    (item) => Date.parse(item.createdAt) < Date.parse(filterValue),
+                ),
+            ).toBe(true);
+        });
+
+        it('should reject an invalid date filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'createdAt',
+                    filterOperator: 'greaterThan',
+                    filterValue: 'invalid-date',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+
+        it('should reject contains operator for date filters', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'updatedAt',
+                    filterOperator: 'contains',
+                    filterValue: '2026',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+    });
+
+    describe('Filter validation', () => {
+        it('should reject an invalid filter field', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'invalidField',
+                    filterValue: 'test',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_FIELD',
+            });
+        });
+
+        it('should reject an invalid filter operator', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'name',
+                    filterOperator: 'startsWith',
+                    filterValue: 'test',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_OPERATOR',
+            });
+        });
+
+        it('should reject an empty filter value', async () => {
+            await expect(
+                getProducts({
+                    filterBy: 'name',
+                    filterValue: '',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_FILTER_VALUE',
+            });
+        });
+    });
+
+    describe('Combined search and filter', () => {
+        it('should apply search and filter simultaneously', async () => {
+            const product = mockProducts.find(
+                (item) => item.stockQuantity > 0,
+            );
+
+            const result = await getProducts({
+                search: product.name,
+                filterBy: 'stockQuantity',
+                filterOperator: 'greaterThan',
+                filterValue: 0,
+                pageSize: mockProducts.length,
+            });
+
+            expect(result.data.length).toBeGreaterThan(0);
+            expect(
+                result.data.every(
+                    (item) =>
+                        item.stockQuantity > 0 &&
+                        item.name
+                            .toLowerCase()
+                            .includes(product.name.toLowerCase()),
+                ),
+            ).toBe(true);
+        });
+    });
+
+    describe('Sorting', () => {
+        it('should sort products by name in ascending order', async () => {
+            const result = await getProducts({
+                sortBy: 'name',
+                sortOrder: 'asc',
+                pageSize: mockProducts.length,
+            });
+
+            const products = result.data;
+
+            for (let i = 1; i < products.length; i++) {
+                expect(
+                    products[i - 1].name <= products[i].name,
+                ).toBe(true);
+            }
+        });
+
+        it('should sort products by price in descending order', async () => {
+            const result = await getProducts({
+                sortBy: 'price',
+                sortOrder: 'desc',
+                pageSize: mockProducts.length,
+            });
+
+            const prices = result.data.map((item) => item.price);
+
+            expect(prices).toEqual(
+                [...prices].sort((a, b) => b - a),
+            );
+        });
+
+        it('should reject an invalid sort field', async () => {
+            await expect(
+                getProducts({
+                    sortBy: 'invalidField',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_SORT_FIELD',
+            });
+        });
+
+        it('should reject an invalid sort order', async () => {
+            await expect(
+                getProducts({
+                    sortOrder: 'invalid',
+                }),
+            ).rejects.toMatchObject({
+                code: 'INVALID_SORT_ORDER',
+            });
+        });
+    });
+
+    describe('Pagination', () => {
+        it('should return the first page of products', async () => {
+            const result = await getProducts({
+                page: 1,
+                pageSize: 5,
+            });
+
+            expect(result.data).toHaveLength(5);
+            expect(result.meta.page).toBe(1);
+            expect(result.meta.pageSize).toBe(5);
+        });
+
+        it('should return the second page of products', async () => {
+            const result = await getProducts({
+                page: 2,
+                pageSize: 5,
+            });
+
+            expect(result.data).toHaveLength(5);
+            expect(result.meta.page).toBe(2);
+        });
+
+        it('should return an empty list for an out-of-range page', async () => {
+            const result = await getProducts({
+                page: 100,
+                pageSize: 5,
+            });
+
+            expect(result.data).toHaveLength(0);
+        });
     });
 });
-
 // ==================================================
 // Get Product By ID
 // ==================================================

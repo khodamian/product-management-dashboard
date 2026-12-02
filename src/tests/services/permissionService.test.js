@@ -32,48 +32,517 @@ beforeEach(() => {
     );
 });
 
+
 describe('getPermissions', () => {
-
-    it('باید فهرست مجوزها را با موفقیت برگرداند', async () => {
-
+    it('should return the permissions list successfully', async () => {
         const result = await getPermissions();
 
         expect(result.success).toBe(true);
-        expect(Array.isArray(result.data)).toBe(true);
-        expect(result.data.length).toBeGreaterThan(0);
-
+        expect(result.data).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    id: expect.any(Number),
+                    name: expect.any(String),
+                }),
+            ]),
+        );
+        expect(result.meta.total).toBe(mockPermissions.length);
     });
 
-    it('باید مجوزها را بر اساس resource فیلتر کند', async () => {
+    it('should return permissions with default pagination', async () => {
+        const result = await getPermissions();
+
+        expect(result.meta.page).toBe(1);
+        expect(result.meta.pageSize).toBe(10);
+        expect(result.data).toHaveLength(
+            Math.min(10, mockPermissions.length),
+        );
+    });
+
+    it('should search permissions by name', async () => {
+        const permission = mockPermissions[0];
 
         const result = await getPermissions({
-            resource: 'dashboard',
+            search: permission.name,
         });
 
-        expect(result.success).toBe(true);
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should search permissions by resource', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            search: permission.resource,
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should search permissions by action', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            search: permission.action,
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should search permissions by description', async () => {
+        const permission = mockPermissions.find(
+            (item) => item.description?.trim(),
+        );
+
+        if (!permission) return;
+
+        const result = await getPermissions({
+            search: permission.description,
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should search permissions case-insensitively', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            search: permission.name.toUpperCase(),
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should return an empty list when search has no match', async () => {
+        const result = await getPermissions({
+            search: 'non-existing-permission',
+        });
+
+        expect(result.data).toEqual([]);
+        expect(result.meta.total).toBe(0);
+    });
+
+    it('should filter permissions by name using contains', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'name',
+            filterOperator: 'contains',
+            filterValue: permission.name.slice(0, 3),
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by name using equals', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'name',
+            filterOperator: 'equals',
+            filterValue: permission.name,
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(permission.id);
+    });
+
+    it('should filter permissions by name using case-insensitive equals', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'name',
+            filterOperator: 'equals',
+            filterValue: permission.name.toUpperCase(),
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(permission.id);
+    });
+
+    it('should filter permissions by resource using contains', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'resource',
+            filterOperator: 'contains',
+            filterValue: permission.resource.slice(0, 2),
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by action using equals', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'action',
+            filterOperator: 'equals',
+            filterValue: permission.action,
+        });
 
         expect(
             result.data.every(
-                (permission) => permission.resource === 'dashboard',
+                (item) => item.action.toLowerCase() ===
+                    permission.action.toLowerCase(),
             ),
         ).toBe(true);
-
     });
 
-    it('باید تعداد نتایج صفحه را محدود کند', async () => {
+    it('should filter permissions by description using contains', async () => {
+        const permission = mockPermissions.find(
+            (item) => item.description?.trim(),
+        );
+
+        if (!permission) return;
 
         const result = await getPermissions({
-            page: 1,
-            pageSize: 2,
+            filterBy: 'description',
+            filterOperator: 'contains',
+            filterValue: permission.description.slice(0, 3),
         });
 
-        expect(result.data.length).toBeLessThanOrEqual(2);
-        expect(result.meta.page).toBe(1);
-        expect(result.meta.pageSize).toBe(2);
-
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
     });
 
+    it('should filter permissions by id using equals', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'id',
+            filterOperator: 'equals',
+            filterValue: String(permission.id),
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(permission.id);
+    });
+
+    it('should filter permissions by role name using contains', async () => {
+        const permission = mockPermissions.find(
+            (item) => item.roleIds?.length > 0,
+        );
+
+        if (!permission) return;
+
+        const role = mockRoles.find(
+            (item) => permission.roleIds.includes(item.id),
+        );
+
+        if (!role) return;
+
+        const result = await getPermissions({
+            filterBy: 'role',
+            filterOperator: 'contains',
+            filterValue: role.name.slice(0, 3),
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by role name using equals', async () => {
+        const permission = mockPermissions.find(
+            (item) => item.roleIds?.length > 0,
+        );
+
+        if (!permission) return;
+
+        const role = mockRoles.find(
+            (item) => permission.roleIds.includes(item.id),
+        );
+
+        if (!role) return;
+
+        const result = await getPermissions({
+            filterBy: 'role',
+            filterOperator: 'equals',
+            filterValue: role.name,
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by createdAt using equals', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            filterBy: 'createdAt',
+            filterOperator: 'equals',
+            filterValue: permission.createdAt,
+        });
+
+        expect(
+            result.data.some((item) => item.id === permission.id),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by createdAt using greaterThan', async () => {
+        const timestamps = mockPermissions.map(
+            (item) => Date.parse(item.createdAt),
+        );
+
+        const filterValue = new Date(
+            Math.min(...timestamps) - 24 * 60 * 60 * 1000,
+        ).toISOString();
+
+        const result = await getPermissions({
+            filterBy: 'createdAt',
+            filterOperator: 'greaterThan',
+            filterValue,
+            pageSize: mockPermissions.length,
+        });
+
+        expect(result.data).toHaveLength(mockPermissions.length);
+
+        expect(
+            result.data.every(
+                (item) => Date.parse(item.createdAt) > Date.parse(filterValue),
+            ),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by createdAt using lessThan', async () => {
+        const timestamps = mockPermissions.map(
+            (item) => Date.parse(item.createdAt),
+        );
+
+        const filterValue = new Date(
+            Math.max(...timestamps) + 24 * 60 * 60 * 1000,
+        ).toISOString();
+
+        const result = await getPermissions({
+            filterBy: 'createdAt',
+            filterOperator: 'lessThan',
+            filterValue,
+            pageSize: mockPermissions.length,
+        });
+
+        expect(result.data).toHaveLength(mockPermissions.length);
+
+        expect(
+            result.data.every(
+                (item) => Date.parse(item.createdAt) < Date.parse(filterValue),
+            ),
+        ).toBe(true);
+    });
+
+    it('should filter permissions by updatedAt using greaterThan', async () => {
+        const timestamps = mockPermissions.map(
+            (item) => Date.parse(item.updatedAt),
+        );
+
+        const filterValue = new Date(
+            Math.min(...timestamps) - 24 * 60 * 60 * 1000,
+        ).toISOString();
+
+        const result = await getPermissions({
+            filterBy: 'updatedAt',
+            filterOperator: 'greaterThan',
+            filterValue,
+            pageSize: mockPermissions.length,
+        });
+
+        expect(result.data).toHaveLength(mockPermissions.length);
+
+        expect(
+            result.data.every(
+                (item) => Date.parse(item.updatedAt) > Date.parse(filterValue),
+            ),
+        ).toBe(true);
+    });
+
+    it('should reject an unsupported filter field', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'unknownField',
+                filterValue: 'test',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_FIELD',
+        });
+    });
+
+    it('should reject an unsupported filter operator', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'name',
+                filterOperator: 'startsWith',
+                filterValue: 'test',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject contains operator for id', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'id',
+                filterOperator: 'contains',
+                filterValue: '1',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject greaterThan operator for role', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'role',
+                filterOperator: 'greaterThan',
+                filterValue: 'admin',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject contains operator for createdAt', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'createdAt',
+                filterOperator: 'contains',
+                filterValue: '2026',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_OPERATOR',
+        });
+    });
+
+    it('should reject invalid id filter value', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'id',
+                filterOperator: 'equals',
+                filterValue: 'invalid',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_VALUE',
+        });
+    });
+
+    it('should reject invalid date filter value', async () => {
+        await expect(
+            getPermissions({
+                filterBy: 'createdAt',
+                filterOperator: 'equals',
+                filterValue: 'invalid-date',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_FILTER_VALUE',
+        });
+    });
+
+    it('should combine search and field filter', async () => {
+        const permission = mockPermissions[0];
+
+        const result = await getPermissions({
+            search: permission.name,
+            filterBy: 'name',
+            filterOperator: 'equals',
+            filterValue: permission.name,
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].id).toBe(permission.id);
+    });
+
+    it('should sort permissions by name ascending', async () => {
+        const result = await getPermissions({
+            sortBy: 'name',
+            sortOrder: 'asc',
+            pageSize: 100,
+        });
+
+        const expected = [...result.data].sort((a, b) =>
+            a.name.localeCompare(b.name),
+        );
+
+        expect(result.data.map((item) => item.id)).toEqual(
+            expected.map((item) => item.id),
+        );
+    });
+
+    it('should sort permissions by name descending', async () => {
+        const result = await getPermissions({
+            sortBy: 'name',
+            sortOrder: 'desc',
+            pageSize: 100,
+        });
+
+        const expected = [...result.data].sort((a, b) =>
+            b.name.localeCompare(a.name),
+        );
+
+        expect(result.data.map((item) => item.id)).toEqual(
+            expected.map((item) => item.id),
+        );
+    });
+
+    it('should reject an unsupported sort field', async () => {
+        await expect(
+            getPermissions({
+                sortBy: 'unknownField',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_SORT_FIELD',
+        });
+    });
+
+    it('should reject an unsupported sort order', async () => {
+        await expect(
+            getPermissions({
+                sortOrder: 'random',
+            }),
+        ).rejects.toMatchObject({
+            code: 'INVALID_SORT_ORDER',
+        });
+    });
+
+    it('should paginate permissions correctly', async () => {
+        const result = await getPermissions({
+            page: 2,
+            pageSize: 3,
+        });
+
+        expect(result.meta.page).toBe(2);
+        expect(result.meta.pageSize).toBe(3);
+        expect(result.data).toHaveLength(
+            Math.min(3, Math.max(0, mockPermissions.length - 3)),
+        );
+    });
+
+    it('should return an empty list when page is out of range', async () => {
+        const result = await getPermissions({
+            page: 100,
+            pageSize: 10,
+        });
+
+        expect(result.data).toEqual([]);
+    });
 });
+
 
 describe('getPermissionById', () => {
 

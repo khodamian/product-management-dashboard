@@ -1,19 +1,20 @@
-
 import { mockUsers } from '../mock/users';
 
+// ثابت‌ها
 const SESSION_KEY = 'product-dashboard-user-id';
 
-// ایجاد خروجی استاندارد سرویس
-const createResponse = (data, message = '') => ({
+// ایجاد پاسخ استاندارد سرویس
+const createResponse = (data, message = '', meta = null) => ({
     success: true,
     data,
     message,
-    meta: null,
+    meta,
 });
 
-// ایجاد خطای استاندارد احراز هویت
-const createAuthError = (message, code) => {
-    const error = new Error(message);
+// ایجاد خطای استاندارد سرویس
+const createAuthenticationError = (message, code, cause = null) => {
+    const error = new Error(message, cause ? { cause } : undefined);
+
     error.code = code;
 
     return error;
@@ -21,9 +22,13 @@ const createAuthError = (message, code) => {
 
 // حذف اطلاعات حساس کاربر از خروجی
 const getSafeUser = (user) => {
-    if (!user) return null;
+    if (!user) {
+        return null;
+    }
 
-    const { passwordHash, ...safeUser } = user;
+    const safeUser = { ...user };
+
+    delete safeUser.passwordHash;
 
     return safeUser;
 };
@@ -43,30 +48,19 @@ const getSessionUserId = () => {
 // ورود کاربر
 export const login = async ({ username, password }) => {
     if (!username || !password) {
-        throw createAuthError(
-            'نام کاربری و رمز عبور الزامی هستند.',
-            'INVALID_CREDENTIALS',
-        );
+        throw createAuthenticationError('نام کاربری و رمز عبور الزامی هستند.', 'INVALID_CREDENTIALS',);
     }
 
     const normalizedUsername = username.trim().toLowerCase();
 
-    const user = mockUsers.find(
-        (item) => item.username.toLowerCase() === normalizedUsername,
-    );
+    const user = mockUsers.find((item) => item.username.toLowerCase() === normalizedUsername,);
 
     if (!user || !verifyMockPassword(password, user.passwordHash)) {
-        throw createAuthError(
-            'نام کاربری یا رمز عبور صحیح نیست.',
-            'INVALID_CREDENTIALS',
-        );
+        throw createAuthenticationError('نام کاربری یا رمز عبور صحیح نیست.', 'INVALID_CREDENTIALS',);
     }
 
     if (!user.isActive) {
-        throw createAuthError(
-            'حساب کاربری شما غیرفعال است.',
-            'ACCOUNT_DISABLED',
-        );
+        throw createAuthenticationError('حساب کاربری شما غیرفعال است.', 'ACCOUNT_DISABLED',);
     }
 
     sessionStorage.setItem(SESSION_KEY, String(user.id));
@@ -82,15 +76,21 @@ export const getCurrentUser = async () => {
     const userId = getSessionUserId();
 
     if (!userId) {
-        return createResponse(null, 'کاربری وارد سیستم نشده است.');
+        return createResponse(
+            null,
+            'کاربری وارد سیستم نشده است.',
+        );
     }
 
-    const user = mockUsers.find((item) => item.id === userId);
+    const user = mockUsers.find((item) => item.id === userId,);
 
     if (!user || !user.isActive) {
         sessionStorage.removeItem(SESSION_KEY);
 
-        return createResponse(null, 'نشست کاربر معتبر نیست.');
+        return createResponse(
+            null,
+            'نشست کاربر معتبر نیست.',
+        );
     }
 
     return createResponse(
@@ -110,5 +110,8 @@ export const isAuthenticated = async () => {
 export const logout = async () => {
     sessionStorage.removeItem(SESSION_KEY);
 
-    return createResponse(null, 'خروج با موفقیت انجام شد.');
+    return createResponse(
+        null,
+        'خروج با موفقیت انجام شد.',
+    );
 };

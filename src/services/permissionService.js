@@ -2,8 +2,9 @@
 import { mockPermissions } from '../mock/permissions';
 import { mockRoles } from '../mock/roles';
 import { mockUsers } from '../mock/users';
+import { compareValues } from '../utils/filtering/compareValues';
 
-// ایجاد پاسخ استاندارد سرویس
+// Create a standardized service response
 const createResponse = (data, message = '', meta = null) => ({
     success: true,
     data,
@@ -11,32 +12,27 @@ const createResponse = (data, message = '', meta = null) => ({
     meta,
 });
 
-// ایجاد خطای استاندارد سرویس
+// Create a standardized service error
 const createPermissionError = (message, code, cause = null) => {
-    const error = new Error(message);
+    const error = new Error(message, cause ? { cause } : undefined,);
 
     error.code = code;
-
-    if (cause) {
-        error.cause = cause;
-    }
 
     return error;
 };
 
-// اعتبارسنجی ساختار payload
+// Normalize text
+const normalizeText = (value) => value.trim().toLowerCase();
+
+// Validate the structure of the submitted data
 const validatePayload = (payload) => {
-    if (
-        payload === null ||
-        typeof payload !== 'object' ||
-        Array.isArray(payload)
-    ) {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
         throw createPermissionError('ساختار اطلاعات ارسالی معتبر نیست.', 'INVALID_PAYLOAD',);
     }
 };
 
-// اعتبارسنجی شناسه مثبت
-const normalizePositiveId = (id, entityName, errorCode,) => {
+// Validate positive ID
+const validateId = (id, entity = 'PERMISSION', errorCode = `INVALID_${entity}_ID`,) => {
     const normalizedId = Number(id);
 
     if (
@@ -46,18 +42,39 @@ const normalizePositiveId = (id, entityName, errorCode,) => {
         !Number.isInteger(normalizedId) ||
         normalizedId <= 0
     ) {
-        throw createPermissionError(
-            `شناسه ${entityName} معتبر نیست.`,
-            errorCode,
-        );
+        throw createPermissionError(`شناسه ${entity} معتبر نیست.`, errorCode,);
     }
 
     return normalizedId;
 };
 
-// اعتبارسنجی کاربر انجام‌دهنده عملیات
+// Get the next ID
+const getNextId = (items) => {
+    if (items.length === 0) {
+        return 1;
+    }
+
+    return Math.max(...items.map((item) => item.id)) + 1;
+};
+
+// Find permission by ID
+const findPermissionById = (permissionId) =>
+    mockPermissions.find((permission) => permission.id === permissionId,);
+
+// Validate permission existence
+const validatePermissionExists = (permissionId) => {
+    const permission = findPermissionById(permissionId);
+
+    if (!permission) {
+        throw createPermissionError('مجوز موردنظر پیدا نشد.', 'PERMISSION_NOT_FOUND',);
+    }
+
+    return permission;
+};
+
+// Validate the user performing the operation
 const validateActorId = (actorId) => {
-    const normalizedActorId = normalizePositiveId(actorId, 'کاربر انجام‌دهنده عملیات', 'INVALID_ACTOR_ID',);
+    const normalizedActorId = validateId(actorId, 'ACTOR', 'INVALID_ACTOR_ID',);
 
     const actorExists = mockUsers.some((user) => user.id === normalizedActorId,);
 
@@ -68,13 +85,13 @@ const validateActorId = (actorId) => {
     return normalizedActorId;
 };
 
-// به‌روزرسانی اطلاعات Audit
+// Update audit fields
 const updateAuditFields = (entity, actorId, now) => {
     entity.updatedBy = actorId;
     entity.updatedAt = now;
 };
 
-// تبدیل شناسه نقش‌ها به آرایه‌ای از اعداد یکتا
+// Convert role IDs into an array of unique numbers
 const normalizeRoleIds = (roleIds = []) => {
     if (!Array.isArray(roleIds)) {
         throw createPermissionError('ساختار نقش‌های انتخاب‌شده معتبر نیست.', 'INVALID_ROLE_IDS',);
@@ -82,26 +99,33 @@ const normalizeRoleIds = (roleIds = []) => {
 
     const normalizedRoleIds = roleIds.map(Number);
 
-    if (normalizedRoleIds.some((roleId) => !Number.isInteger(roleId) || roleId <= 0,)) {
-        throw createPermissionError('شناسه یکی از نقش‌های انتخاب‌شده معتبر نیست.', 'INVALID_ROLE_ID',);
+    if (
+        normalizedRoleIds.some((roleId) => !Number.isInteger(roleId) || roleId <= 0,)
+    ) {
+        throw createPermissionError(
+            'شناسه یکی از نقش‌های انتخاب‌شده معتبر نیست.',
+            'INVALID_ROLE_ID',
+        );
     }
 
     return [...new Set(normalizedRoleIds)];
 };
 
-// بررسی معتبر بودن نقش‌های انتخاب‌شده
+// Validate the existence of the selected roles
 const validateRoleIds = (roleIds) => {
-    const invalidRoleId = roleIds.find((roleId) => !mockRoles.some((role) => role.id === roleId),);
+    const invalidRoleId = roleIds.find(
+        (roleId) => !mockRoles.some((role) => role.id === roleId),
+    );
 
     if (invalidRoleId !== undefined) {
         throw createPermissionError(`نقش با شناسه ${invalidRoleId} وجود ندارد.`, 'ROLE_NOT_FOUND',);
     }
 };
 
-// بررسی تکراری نبودن مجوز بر اساس resource و action
+// Validate unique permission fields
 const validateUniqueFields = (data, excludedPermissionId = null,) => {
-    const resource = data.resource?.trim().toLowerCase();
-    const action = data.action?.trim().toLowerCase();
+    const resource = data.resource.trim().toLowerCase();
+    const action = data.action.trim().toLowerCase();
 
     const duplicatePermission = mockPermissions.some(
         (permission) =>
@@ -118,21 +142,15 @@ const validateUniqueFields = (data, excludedPermissionId = null,) => {
     }
 };
 
-// sync Permission and Roles relation
+// Synchronize the bidirectional relationship between permissions and roles
 const syncPermissionRoles = (permission, newRoleIds, actorId, now,) => {
-    const oldRoleIds = Array.isArray(permission.roleIds)
-        ? [...permission.roleIds]
-        : [];
+    const oldRoleIds = Array.isArray(permission.roleIds) ? [...permission.roleIds] : [];
 
     // نقش‌هایی که ارتباطشان با مجوز حذف می‌شود
-    const removedRoleIds = oldRoleIds.filter(
-        (roleId) => !newRoleIds.includes(roleId),
-    );
+    const removedRoleIds = oldRoleIds.filter((roleId) => !newRoleIds.includes(roleId),);
 
     // نقش‌هایی که ارتباط جدیدی با مجوز پیدا می‌کنند
-    const addedRoleIds = newRoleIds.filter(
-        (roleId) => !oldRoleIds.includes(roleId),
-    );
+    const addedRoleIds = newRoleIds.filter((roleId) => !oldRoleIds.includes(roleId),);
 
     // حذف ارتباط‌های قبلی
     removedRoleIds.forEach((roleId) => {
@@ -140,14 +158,10 @@ const syncPermissionRoles = (permission, newRoleIds, actorId, now,) => {
 
         if (!role) return;
 
-        const currentPermissionIds = Array.isArray(role.permissionIds)
-            ? role.permissionIds
-            : [];
+        const currentPermissionIds = Array.isArray(role.permissionIds,) ? role.permissionIds : [];
 
         if (currentPermissionIds.includes(permission.id)) {
-            role.permissionIds = currentPermissionIds.filter(
-                (id) => id !== permission.id,
-            );
+            role.permissionIds = currentPermissionIds.filter((id) => id !== permission.id,);
 
             updateAuditFields(role, actorId, now);
         }
@@ -159,9 +173,7 @@ const syncPermissionRoles = (permission, newRoleIds, actorId, now,) => {
 
         if (!role) return;
 
-        const currentPermissionIds = Array.isArray(role.permissionIds)
-            ? role.permissionIds
-            : [];
+        const currentPermissionIds = Array.isArray(role.permissionIds,) ? role.permissionIds : [];
 
         if (!currentPermissionIds.includes(permission.id)) {
             role.permissionIds = [...currentPermissionIds, permission.id,];
@@ -174,10 +186,7 @@ const syncPermissionRoles = (permission, newRoleIds, actorId, now,) => {
     permission.roleIds = [...newRoleIds];
 };
 
-// get list of the Permissions 
-
-import { compareValues } from '../utils/filtering/compareValues';
-
+// Get the list of permissions
 export const getPermissions = async ({
     search = '',
     filterBy = '',
@@ -190,50 +199,39 @@ export const getPermissions = async ({
 } = {}) => {
     try {
         if (typeof search !== 'string') {
-            throw createPermissionError(
-                'عبارت جست‌وجو معتبر نیست.',
-                'INVALID_SEARCH',
-            );
+            throw createPermissionError('عبارت جست‌وجو معتبر نیست.', 'INVALID_SEARCH',);
         }
 
-        if (
-            typeof filterBy !== 'string' ||
-            typeof filterOperator !== 'string' ||
-            typeof filterValue !== 'string'
-        ) {
-            throw createPermissionError(
-                'اطلاعات فیلتر معتبر نیست.',
-                'INVALID_FILTER',
-            );
+        if (typeof filterBy !== 'string' || typeof filterOperator !== 'string') {
+            throw createPermissionError('اطلاعات فیلتر معتبر نیست.', 'INVALID_FILTER',);
         }
-
-        const normalizedSearch = search.trim().toLowerCase();
-        const normalizedFilterBy = filterBy.trim();
-        const normalizedFilterOperator = filterOperator.trim();
-        const normalizedFilterValue = filterValue.trim();
 
         let permissions = [...mockPermissions];
 
         // جست‌وجوی عمومی
-        if (normalizedSearch) {
-            permissions = permissions.filter((permission) => {
-                const searchableFields = [
-                    permission.name,
-                    permission.resource,
-                    permission.action,
-                    permission.description,
-                ];
+        const normalizedSearch = normalizeText(search);
 
-                return searchableFields.some((field) =>
-                    String(field ?? '')
-                        .toLowerCase()
-                        .includes(normalizedSearch),
-                );
-            });
+        if (normalizedSearch) {
+            permissions = permissions.filter(
+                (permission) => {
+                    const searchableFields = [
+                        permission.name,
+                        permission.resource,
+                        permission.action,
+                        permission.description,
+                    ];
+
+                    return searchableFields.some((field) =>
+                        String(field ?? '')
+                            .toLowerCase()
+                            .includes(normalizedSearch),
+                    );
+                },
+            );
         }
 
         // فیلتر اختصاصی
-        if (normalizedFilterBy && normalizedFilterValue) {
+        if (filterBy) {
             const allowedFilterFields = [
                 'id',
                 'name',
@@ -245,163 +243,106 @@ export const getPermissions = async ({
                 'updatedAt',
             ];
 
-            if (!allowedFilterFields.includes(normalizedFilterBy)) {
-                throw createPermissionError(
-                    'فیلد فیلتر معتبر نیست.',
-                    'INVALID_FILTER_FIELD',
-                );
+            if (!allowedFilterFields.includes(filterBy)) {
+                throw createPermissionError('فیلد فیلتر معتبر نیست.', 'INVALID_FILTER_FIELD',);
             }
 
-            const allowedOperators = [
-                'contains',
-                'equals',
-                'greaterThan',
-                'lessThan',
-            ];
+            const allowedOperators = ['contains', 'equals', 'greaterThan', 'lessThan',];
 
-            if (!allowedOperators.includes(normalizedFilterOperator)) {
-                throw createPermissionError(
-                    'عملگر فیلتر معتبر نیست.',
-                    'INVALID_FILTER_OPERATOR',
-                );
+            if (!allowedOperators.includes(filterOperator)) {
+                throw createPermissionError('عملگر فیلتر معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+            }
+
+            if (filterValue === '' || filterValue === null || filterValue === undefined) {
+                throw createPermissionError('مقدار فیلتر الزامی است.', 'INVALID_FILTER_VALUE',);
             }
 
             // فیلتر بر اساس شناسه
-            if (normalizedFilterBy === 'id') {
-                if (normalizedFilterOperator !== 'equals') {
-                    throw createPermissionError(
-                        'عملگر فیلتر شناسه معتبر نیست.',
-                        'INVALID_FILTER_OPERATOR',
-                    );
+            if (filterBy === 'id') {
+                if (filterOperator !== 'equals') {
+                    throw createPermissionError('عملگر فیلتر شناسه معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
                 }
 
-                const normalizedId = normalizePositiveId(
-                    normalizedFilterValue,
-                    'مجوز',
-                    'INVALID_FILTER_VALUE',
-                );
+                const normalizedId = validateId(filterValue, 'PERMISSION', 'INVALID_FILTER_VALUE',);
 
                 permissions = permissions.filter(
-                    (permission) => permission.id === normalizedId,
+                    (permission) => compareValues(permission.id, normalizedId, filterOperator,),
                 );
             }
 
             // فیلتر بر اساس نام نقش
-            else if (normalizedFilterBy === 'role') {
-                if (
-                    !['contains', 'equals'].includes(
-                        normalizedFilterOperator,
-                    )
-                ) {
-                    throw createPermissionError(
-                        'عملگر فیلتر نقش معتبر نیست.',
-                        'INVALID_FILTER_OPERATOR',
-                    );
+            else if (filterBy === 'role') {
+                if (!['contains', 'equals'].includes(filterOperator,)) {
+                    throw createPermissionError('عملگر فیلتر نقش معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
                 }
 
+                if (typeof filterValue !== 'string') {
+                    throw createPermissionError('مقدار فیلتر نقش باید از نوع رشته باشد.', 'INVALID_FILTER_VALUE',);
+                }
+
+                const normalizedFilterValue = normalizeText(filterValue);
+
                 const matchingRoleIds = mockRoles
-                    .filter((role) =>
-                        compareValues(
-                            role.name,
-                            normalizedFilterValue,
-                            normalizedFilterOperator,
-                        ),
-                    )
+                    .filter((role) => compareValues(role.name, normalizedFilterValue, filterOperator,),)
                     .map((role) => role.id);
 
-                permissions = permissions.filter((permission) =>
-                    (permission.roleIds || []).some((roleId) =>
-                        matchingRoleIds.includes(roleId),
-                    ),
+                permissions = permissions.filter(
+                    (permission) => (permission.roleIds || []).some((roleId) => matchingRoleIds.includes(roleId),),
                 );
             }
 
             // فیلتر بر اساس تاریخ
-            else if (
-                ['createdAt', 'updatedAt'].includes(normalizedFilterBy)
-            ) {
-                if (
-                    !['equals', 'greaterThan', 'lessThan'].includes(
-                        normalizedFilterOperator,
-                    )
+            else if (['createdAt', 'updatedAt'].includes(filterBy)) {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)
                 ) {
-                    throw createPermissionError(
-                        'عملگر فیلتر تاریخ معتبر نیست.',
-                        'INVALID_FILTER_OPERATOR',
-                    );
+                    throw createPermissionError('عملگر فیلتر تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
                 }
 
-                const filterTimestamp = Date.parse(normalizedFilterValue);
+                const normalizedTimestamp = Date.parse(filterValue,);
 
-                if (Number.isNaN(filterTimestamp)) {
-                    throw createPermissionError(
-                        'مقدار تاریخ فیلتر معتبر نیست.',
-                        'INVALID_FILTER_VALUE',
-                    );
+                if (Number.isNaN(normalizedTimestamp)) {
+                    throw createPermissionError('مقدار تاریخ فیلتر معتبر نیست.', 'INVALID_FILTER_VALUE',);
                 }
 
-                permissions = permissions.filter((permission) => {
-                    const actualTimestamp = Date.parse(
-                        permission[normalizedFilterBy],
-                    );
+                permissions = permissions.filter(
+                    (permission) => {
+                        const actualTimestamp = Date.parse(permission[filterBy],);
 
-                    if (Number.isNaN(actualTimestamp)) {
-                        return false;
-                    }
-
-                    return compareValues(
-                        actualTimestamp,
-                        filterTimestamp,
-                        normalizedFilterOperator,
-                    );
-                });
+                        return (
+                            !Number.isNaN(actualTimestamp) &&
+                            compareValues(actualTimestamp, normalizedTimestamp, filterOperator,)
+                        );
+                    },
+                );
             }
 
             // فیلتر بر اساس سایر فیلدهای متنی
             else {
-                if (
-                    !['contains', 'equals'].includes(
-                        normalizedFilterOperator,
-                    )
-                ) {
-                    throw createPermissionError(
-                        'عملگر فیلتر متنی معتبر نیست.',
-                        'INVALID_FILTER_OPERATOR',
-                    );
+                if (!['contains', 'equals'].includes(filterOperator,)) {
+                    throw createPermissionError('عملگر فیلتر متنی معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
                 }
 
-                permissions = permissions.filter((permission) =>
-                    compareValues(
-                        permission[normalizedFilterBy],
-                        normalizedFilterValue,
-                        normalizedFilterOperator,
-                    ),
+                if (typeof filterValue !== 'string') {
+                    throw createPermissionError('مقدار فیلتر متنی معتبر نیست.', 'INVALID_FILTER_VALUE',);
+                }
+
+                const normalizedFilterValue = normalizeText(filterValue);
+
+                permissions = permissions.filter(
+                    (permission) => compareValues(permission[filterBy], normalizedFilterValue, filterOperator,),
                 );
             }
         }
 
         // مرتب‌سازی
-        const allowedSortFields = [
-            'id',
-            'name',
-            'resource',
-            'action',
-            'createdAt',
-            'updatedAt',
-        ];
+        const allowedSortFields = ['id', 'name', 'resource', 'action', 'createdAt', 'updatedAt',];
 
         if (!allowedSortFields.includes(sortBy)) {
-            throw createPermissionError(
-                'فیلد مرتب‌سازی معتبر نیست.',
-                'INVALID_SORT_FIELD',
-            );
+            throw createPermissionError('فیلد مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
         }
 
         if (!['asc', 'desc'].includes(sortOrder)) {
-            throw createPermissionError(
-                'ترتیب مرتب‌سازی معتبر نیست.',
-                'INVALID_SORT_ORDER',
-            );
+            throw createPermissionError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
         }
 
         permissions.sort((a, b) => {
@@ -409,8 +350,10 @@ export const getPermissions = async ({
             const valueB = b[sortBy];
 
             const isEmptyA = valueA === null || valueA === undefined;
+
             const isEmptyB = valueB === null || valueB === undefined;
 
+            // مقادیر خالی در هر دو جهت در انتها قرار می‌گیرند
             if (isEmptyA && isEmptyB) return 0;
             if (isEmptyA) return 1;
             if (isEmptyB) return -1;
@@ -419,36 +362,29 @@ export const getPermissions = async ({
                 typeof valueA === 'string' &&
                     typeof valueB === 'string'
                     ? valueA.localeCompare(valueB)
-                    : valueA - valueB;
+                    : valueA < valueB
+                        ? -1
+                        : valueA > valueB
+                            ? 1
+                            : 0;
 
-            return sortOrder === 'asc'
-                ? comparison
-                : -comparison;
+            return sortOrder === 'asc' ? comparison : -comparison;
         });
 
         // صفحه‌بندی
-        const normalizedPage = Math.max(
-            1,
-            Math.floor(Number(page) || 1),
-        );
+        const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
 
-        const normalizedPageSize = Math.max(
-            1,
-            Math.floor(Number(pageSize) || 10),
-        );
+        const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
 
         const total = permissions.length;
-        const totalPages = Math.ceil(total / normalizedPageSize);
+        const totalPages = Math.ceil(total / normalizedPageSize,);
 
         const startIndex = (normalizedPage - 1) * normalizedPageSize;
 
-        const paginatedPermissions = permissions.slice(
-            startIndex,
-            startIndex + normalizedPageSize,
-        );
+        permissions = permissions.slice(startIndex, startIndex + normalizedPageSize,);
 
         return createResponse(
-            paginatedPermissions,
+            permissions,
             'فهرست مجوزها دریافت شد.',
             {
                 total,
@@ -462,28 +398,15 @@ export const getPermissions = async ({
             throw error;
         }
 
-        throw createPermissionError(
-            'دریافت فهرست مجوزها با خطا مواجه شد.',
-            'GET_PERMISSIONS_FAILED',
-            error,
-        );
+        throw createPermissionError('دریافت فهرست مجوزها با خطا مواجه شد.', 'GET_PERMISSIONS_FAILED', error,);
     }
 };
 
-
-// get Permission info for a Permission
+// Get permission by ID
 export const getPermissionById = async (permissionId) => {
-    const normalizedPermissionId = normalizePositiveId(
-        permissionId,
-        'مجوز',
-        'INVALID_PERMISSION_ID',
-    );
+    const normalizedPermissionId = validateId(permissionId, 'PERMISSION',);
 
-    const permission = mockPermissions.find((item) => item.id === normalizedPermissionId,);
-
-    if (!permission) {
-        throw createPermissionError('مجوز موردنظر پیدا نشد.', 'PERMISSION_NOT_FOUND',);
-    }
+    const permission = validatePermissionExists(normalizedPermissionId,);
 
     return createResponse(
         permission,
@@ -491,9 +414,9 @@ export const getPermissionById = async (permissionId) => {
     );
 };
 
-// دریافت مجوزهای یک نقش
+// Get permissions by role ID
 export const getPermissionsByRoleId = async (roleId) => {
-    const normalizedRoleId = normalizePositiveId(roleId, 'نقش', 'INVALID_ROLE_ID',);
+    const normalizedRoleId = validateId(roleId, 'ROLE');
 
     const role = mockRoles.find((item) => item.id === normalizedRoleId,);
 
@@ -511,7 +434,7 @@ export const getPermissionsByRoleId = async (roleId) => {
     );
 };
 
-// create new Permission
+// Create a new permission
 export const createPermission = async (payload = {}) => {
     validatePayload(payload);
 
@@ -542,8 +465,8 @@ export const createPermission = async (payload = {}) => {
     }
 
     // آماده‌سازی منبع و عملیات
-    const normalizedResource = resource.trim().toLowerCase();
-    const normalizedAction = action.trim().toLowerCase();
+    const normalizedResource = normalizeText(resource);
+    const normalizedAction = normalizeText(action);
 
     // آماده‌سازی و اعتبارسنجی نقش‌ها
     const normalizedRoleIds = normalizeRoleIds(roleIds);
@@ -554,13 +477,16 @@ export const createPermission = async (payload = {}) => {
     const normalizedActorId = validateActorId(actorId);
 
     // بررسی تکراری نبودن مجوز
-    validateUniqueFields({ resource: normalizedResource, action: normalizedAction, });
+    validateUniqueFields({
+        resource: normalizedResource,
+        action: normalizedAction,
+    });
 
     const now = new Date().toISOString();
 
-    // ایجاد شیء مجوز جدید
+    // ایجاد مجوز جدید
     const newPermission = {
-        id: Math.max(0, ...mockPermissions.map((permission) => permission.id,),) + 1,
+        id: getNextId(mockPermissions),
         name: name.trim(),
         resource: normalizedResource,
         action: normalizedAction,
@@ -572,7 +498,7 @@ export const createPermission = async (payload = {}) => {
         updatedBy: normalizedActorId,
     };
 
-    // اضافه کردن مجوز به فهرست
+    // ثبت مجوز
     mockPermissions.push(newPermission);
 
     // همگام‌سازی ارتباط نقش‌ها
@@ -584,17 +510,13 @@ export const createPermission = async (payload = {}) => {
     );
 };
 
-// update Permission info
+// Update permission
 export const updatePermission = async (permissionId, payload = {},) => {
     validatePayload(payload);
 
-    const normalizedPermissionId = normalizePositiveId(permissionId, 'مجوز', 'INVALID_PERMISSION_ID',);
+    const normalizedPermissionId = validateId(permissionId, 'PERMISSION',);
 
-    const permission = mockPermissions.find((item) => item.id === normalizedPermissionId,);
-
-    if (!permission) {
-        throw createPermissionError('مجوز موردنظر پیدا نشد.', 'PERMISSION_NOT_FOUND',);
-    }
+    const permission = validatePermissionExists(normalizedPermissionId,);
 
     const {
         name,
@@ -610,7 +532,10 @@ export const updatePermission = async (permissionId, payload = {},) => {
     // اعتبارسنجی و آماده‌سازی نام مجوز
     if (name !== undefined) {
         if (typeof name !== 'string' || !name.trim()) {
-            throw createPermissionError('نام مجوز نمی‌تواند خالی باشد.', 'INVALID_PERMISSION_NAME',);
+            throw createPermissionError(
+                'نام مجوز نمی‌تواند خالی باشد.',
+                'INVALID_PERMISSION_NAME',
+            );
         }
 
         updates.name = name.trim();
@@ -622,28 +547,37 @@ export const updatePermission = async (permissionId, payload = {},) => {
             throw createPermissionError('منبع مجوز نمی‌تواند خالی باشد.', 'INVALID_RESOURCE',);
         }
 
-        updates.resource = resource.trim().toLowerCase();
+        updates.resource = normalizeText(resource);
     }
 
-    // اعتبارسنجی و آماده‌سازی عملیات
+
     if (action !== undefined) {
-        if (typeof action !== 'string' || !action.trim()) {
-            throw createPermissionError('عملیات مجوز نمی‌تواند خالی باشد.', 'INVALID_ACTION',);
+        if (
+            typeof action !== 'string' ||
+            !action.trim()
+        ) {
+            throw createPermissionError(
+                'عملیات مجوز نمی‌تواند خالی باشد.',
+                'INVALID_ACTION',
+            );
         }
 
-        updates.action = action.trim().toLowerCase();
+        updates.action = normalizeText(action);
     }
 
     // اعتبارسنجی و آماده‌سازی توضیحات
     if (description !== undefined) {
         if (typeof description !== 'string') {
-            throw createPermissionError('ساختار توضیحات مجوز معتبر نیست.', 'INVALID_DESCRIPTION',);
+            throw createPermissionError(
+                'ساختار توضیحات مجوز معتبر نیست.',
+                'INVALID_DESCRIPTION',
+            );
         }
 
         updates.description = description.trim();
     }
 
-    // بررسی تکراری نبودن منبع و عملیات
+    // بررسی تکراری نبودن ترکیب منبع و عملیات
     validateUniqueFields(
         {
             resource: updates.resource ?? permission.resource,
@@ -659,7 +593,7 @@ export const updatePermission = async (permissionId, payload = {},) => {
         validateRoleIds(updates.roleIds);
     }
 
-    // بررسی تغییر واقعی فیلدهای مجوز، به‌جز roleIds
+    // بررسی تغییر واقعی فیلدهای مجوز
     const hasFieldChanges = Object.entries(updates).some(
         ([key, value]) => key !== 'roleIds' && permission[key] !== value,
     );
@@ -676,11 +610,11 @@ export const updatePermission = async (permissionId, payload = {},) => {
             updates.roleIds.some((roleId) => !currentRoleIds.includes(roleId),)
         );
 
-    // اگر هیچ تغییری وجود ندارد، Audit تغییر نمی‌کند
+    // در صورت نبود تغییر، Audit به‌روزرسانی نمی‌شود
     if (!hasFieldChanges && !hasRoleChanges) {
         return createResponse(
             permission,
-            'اطلاعات مجوز با موفقیت ویرایش شد.',
+            'تغییری در اطلاعات مجوز ایجاد نشد.',
         );
     }
 
@@ -697,7 +631,7 @@ export const updatePermission = async (permissionId, payload = {},) => {
     // جلوگیری از انتساب مجدد roleIds
     delete updates.roleIds;
 
-    // اعمال تغییرات روی اطلاعات مجوز
+    // اعمال تغییرات
     Object.assign(permission, updates);
 
     // به‌روزرسانی اطلاعات Audit مجوز
@@ -709,9 +643,9 @@ export const updatePermission = async (permissionId, payload = {},) => {
     );
 };
 
-// delete Permission
+// Delete permission
 export const deletePermission = async (permissionId, actorId,) => {
-    const normalizedPermissionId = normalizePositiveId(permissionId, 'مجوز', 'INVALID_PERMISSION_ID',);
+    const normalizedPermissionId = validateId(permissionId, 'PERMISSION',);
 
     const permissionIndex = mockPermissions.findIndex(
         (item) => item.id === normalizedPermissionId,

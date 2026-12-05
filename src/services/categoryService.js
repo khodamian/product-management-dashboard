@@ -4,7 +4,7 @@ import { mockProducts } from '../mock/products';
 import { mockUsers } from '../mock/users';
 import { compareValues } from '../utils/filtering/compareValues';
 
-// Create Response
+// ایجاد پاسخ استاندارد سرویس
 const createResponse = (data, message = '', meta = null) => ({
     success: true,
     data,
@@ -12,7 +12,7 @@ const createResponse = (data, message = '', meta = null) => ({
     meta,
 });
 
-// Create Error
+// ایجاد خطای استاندارد سرویس
 const createCategoryError = (message, code, cause = null) => {
     const error = new Error(message, cause ? { cause } : undefined);
     error.code = code;
@@ -20,21 +20,27 @@ const createCategoryError = (message, code, cause = null) => {
     return error;
 };
 
-// Normalize Text
+// نرمال‌سازی متن
 const normalizeText = (value) => value.trim().toLowerCase();
 
-// Validate ID
+// اعتبارسنجی شناسه
 const validateId = (id, entity = 'CATEGORY') => {
     const normalizedId = Number(id);
 
-    if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+    if (
+        id === undefined ||
+        id === null ||
+        id === '' ||
+        !Number.isInteger(normalizedId) ||
+        normalizedId <= 0
+    ) {
         throw createCategoryError(`شناسه ${entity} نامعتبر است.`, `INVALID_${entity}_ID`,);
     }
 
     return normalizedId;
 };
 
-// Get Next ID
+// دریافت شناسه بعدی
 const getNextId = (items) => {
     if (items.length === 0) {
         return 1;
@@ -43,11 +49,11 @@ const getNextId = (items) => {
     return Math.max(...items.map((item) => item.id)) + 1;
 };
 
-// Find Category By ID
+// جست‌وجوی دسته‌بندی بر اساس شناسه
 const findCategoryById = (categoryId) =>
     mockCategories.find((category) => category.id === categoryId);
 
-// Validate Category Exists
+// اعتبارسنجی وجود دسته‌بندی
 const validateCategoryExists = (categoryId) => {
     const category = findCategoryById(categoryId);
 
@@ -58,36 +64,39 @@ const validateCategoryExists = (categoryId) => {
     return category;
 };
 
-// Validate Actor ID
+// اعتبارسنجی کاربر انجام‌دهنده عملیات
 const validateActorId = (actorId) => {
     const normalizedActorId = validateId(actorId, 'USER');
 
     const userExists = mockUsers.some((user) => user.id === normalizedActorId,);
 
     if (!userExists) {
-        throw createCategoryError('کاربر ثبت‌کننده یا ویرایش‌کننده یافت نشد.', 'USER_NOT_FOUND',);
+        throw createCategoryError(
+            'کاربر ثبت‌کننده یا ویرایش‌کننده یافت نشد.',
+            'USER_NOT_FOUND',
+        );
     }
 
     return normalizedActorId;
 };
 
-// Update Category Audit
+// به‌روزرسانی اطلاعات Audit
 const updateCategoryAudit = (category, actorId) => {
     category.updatedBy = actorId;
     category.updatedAt = new Date().toISOString();
 };
 
-// Get Category Product Count
+// دریافت تعداد محصولات یک دسته‌بندی
 const getCategoryProductCount = (categoryId) =>
     mockProducts.filter((product) => product.categoryId === categoryId,).length;
 
-// Get Category With Product Count
+// افزودن تعداد محصولات به اطلاعات دسته‌بندی
 const getCategoryWithProductCount = (category) => ({
     ...category,
     productCount: getCategoryProductCount(category.id),
 });
 
-// Validate Category Name
+// اعتبارسنجی نام دسته‌بندی
 const validateCategoryName = (name, excludeCategoryId = null) => {
     if (typeof name !== 'string' || !name.trim()) {
         throw createCategoryError('نام دسته‌بندی الزامی است.', 'INVALID_CATEGORY_NAME',);
@@ -108,7 +117,7 @@ const validateCategoryName = (name, excludeCategoryId = null) => {
     return name.trim();
 };
 
-// Validate Category Description
+// اعتبارسنجی توضیحات دسته‌بندی
 const validateCategoryDescription = (description) => {
     if (typeof description !== 'string') {
         throw createCategoryError(
@@ -120,14 +129,14 @@ const validateCategoryDescription = (description) => {
     return description.trim();
 };
 
-// Validate Payload
+// اعتبارسنجی ساختار اطلاعات ارسالی
 const validatePayload = (payload) => {
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
         throw createCategoryError('اطلاعات ارسالی دسته‌بندی نامعتبر است.', 'INVALID_CATEGORY_PAYLOAD',);
     }
 };
 
-// Get Categories
+// دریافت فهرست دسته‌بندی‌ها
 export const getCategories = async ({
     search = '',
     filterBy = '',
@@ -152,27 +161,24 @@ export const getCategories = async ({
             'updatedAt',
         ];
 
-        if (filterBy && !allowedFilterFields.includes(filterBy)) {
-            throw createCategoryError(
-                'فیلد انتخاب‌شده برای فیلتر معتبر نیست.',
-                'INVALID_FILTER_FIELD',
-            );
+        if (typeof filterBy !== 'string' || (filterBy && !allowedFilterFields.includes(filterBy))) {
+            throw createCategoryError('فیلد انتخاب‌شده برای فیلتر معتبر نیست.', 'INVALID_FILTER_FIELD',);
         }
 
         let categories = mockCategories.map(getCategoryWithProductCount,);
 
-        // Search
+        // جست‌وجو
         const normalizedSearch = normalizeText(search);
 
         if (normalizedSearch) {
             categories = categories.filter(
                 (category) =>
-                    normalizeText(category.name).includes(normalizedSearch,) ||
-                    normalizeText(category.description).includes(normalizedSearch,),
+                    normalizeText(category.name).includes(normalizedSearch) ||
+                    normalizeText(category.description).includes(normalizedSearch),
             );
         }
 
-        // Filter
+        // فیلتر
         if (filterBy) {
             const allowedOperators = [
                 'contains',
@@ -189,21 +195,31 @@ export const getCategories = async ({
                 throw createCategoryError('مقدار فیلتر الزامی است.', 'INVALID_FILTER_VALUE',);
             }
 
+            // فیلتر شناسه
             if (filterBy === 'id') {
                 if (filterOperator !== 'equals') {
-                    throw createCategoryError('برای شناسه فقط عملگر equals مجاز است.', 'INVALID_FILTER_OPERATOR',);
+                    throw createCategoryError(
+                        'برای شناسه فقط عملگر equals مجاز است.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
                 }
 
                 const normalizedId = Number(filterValue);
 
                 if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
-                    throw createCategoryError('شناسه فیلتر باید یک عدد صحیح مثبت باشد.', 'INVALID_FILTER_VALUE',);
+                    throw createCategoryError(
+                        'شناسه فیلتر باید یک عدد صحیح مثبت باشد.',
+                        'INVALID_FILTER_VALUE',
+                    );
                 }
 
                 categories = categories.filter((category) =>
                     compareValues(category.id, normalizedId, filterOperator,),
                 );
-            } else if (filterBy === 'productCount') {
+            }
+
+            // فیلتر تعداد محصولات
+            else if (filterBy === 'productCount') {
                 if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
                     throw createCategoryError(
                         'عملگر انتخاب‌شده برای تعداد محصولات معتبر نیست.',
@@ -214,15 +230,25 @@ export const getCategories = async ({
                 const normalizedValue = Number(filterValue);
 
                 if (!Number.isInteger(normalizedValue) || normalizedValue < 0) {
-                    throw createCategoryError('مقدار فیلتر باید یک عدد صحیح غیرمنفی باشد.', 'INVALID_FILTER_VALUE',);
+                    throw createCategoryError(
+                        'مقدار فیلتر باید یک عدد صحیح غیرمنفی باشد.',
+                        'INVALID_FILTER_VALUE',
+                    );
                 }
 
                 categories = categories.filter((category) =>
                     compareValues(category.productCount, normalizedValue, filterOperator,),
                 );
-            } else if (['createdAt', 'updatedAt'].includes(filterBy)) {
-                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
-                    throw createCategoryError('عملگر انتخاب‌شده برای تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+            }
+
+            // فیلتر تاریخ
+            else if (['createdAt', 'updatedAt'].includes(filterBy)) {
+                if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)
+                ) {
+                    throw createCategoryError(
+                        'عملگر انتخاب‌شده برای تاریخ معتبر نیست.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
                 }
 
                 const normalizedTimestamp = Date.parse(filterValue);
@@ -239,7 +265,10 @@ export const getCategories = async ({
                         compareValues(actualTimestamp, normalizedTimestamp, filterOperator,)
                     );
                 });
-            } else {
+            }
+
+            // فیلتر متنی
+            else {
                 if (!['contains', 'equals'].includes(filterOperator)) {
                     throw createCategoryError(
                         'عملگر انتخاب‌شده برای فیلتر متنی معتبر نیست.',
@@ -253,14 +282,8 @@ export const getCategories = async ({
             }
         }
 
-        // Sort
-        const allowedSortFields = [
-            'id',
-            'name',
-            'productCount',
-            'createdAt',
-            'updatedAt',
-        ];
+        // مرتب‌سازی
+        const allowedSortFields = ['id', 'name', 'productCount', 'createdAt', 'updatedAt',];
 
         if (!allowedSortFields.includes(sortBy)) {
             throw createCategoryError('فیلد مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
@@ -278,25 +301,23 @@ export const getCategories = async ({
 
             const isEmptyB = valueB === null || valueB === undefined;
 
-            // Keep empty values at the end in both sort directions
+            // مقادیر خالی در هر دو جهت مرتب‌سازی در انتها قرار می‌گیرند
             if (isEmptyA && isEmptyB) return 0;
             if (isEmptyA) return 1;
             if (isEmptyB) return -1;
 
             const comparison = valueA < valueB ? -1 : valueA > valueB ? 1 : 0;
 
-            return sortOrder === 'asc'
-                ? comparison
-                : -comparison;
+            return sortOrder === 'asc' ? comparison : -comparison;
         });
 
-        // Pagination
+        // صفحه‌بندی
         const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
 
         const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
 
         const total = categories.length;
-        const totalPages = Math.ceil(total / normalizedPageSize,);
+        const totalPages = Math.ceil(total / normalizedPageSize);
 
         const startIndex = (normalizedPage - 1) * normalizedPageSize;
 
@@ -317,12 +338,15 @@ export const getCategories = async ({
             throw error;
         }
 
-        throw createCategoryError('دریافت فهرست دسته‌بندی‌ها با خطا مواجه شد.', 'GET_CATEGORIES_FAILED', error,);
+        throw createCategoryError(
+            'دریافت فهرست دسته‌بندی‌ها با خطا مواجه شد.',
+            'GET_CATEGORIES_FAILED',
+            error,
+        );
     }
 };
 
-
-// Get Category By ID
+// دریافت دسته‌بندی بر اساس شناسه
 export const getCategoryById = async (categoryId) => {
     const normalizedCategoryId = validateId(categoryId);
 
@@ -333,7 +357,7 @@ export const getCategoryById = async (categoryId) => {
     );
 };
 
-// Create Category
+// ایجاد دسته‌بندی
 export const createCategory = async (payload = {}, actorId) => {
     validatePayload(payload);
 
@@ -365,7 +389,7 @@ export const createCategory = async (payload = {}, actorId) => {
     );
 };
 
-// Update Category
+// ویرایش دسته‌بندی
 export const updateCategory = async (categoryId, payload = {}, actorId,) => {
     const normalizedCategoryId = validateId(categoryId);
 
@@ -383,10 +407,8 @@ export const updateCategory = async (categoryId, payload = {}, actorId,) => {
         validatedData.description = validateCategoryDescription(payload.description,);
     }
 
-    // Check Actual Changes
-    const hasChanges = Object.keys(validatedData).some(
-        (key) => validatedData[key] !== category[key],
-    );
+    // بررسی وجود تغییر واقعی
+    const hasChanges = Object.keys(validatedData).some((key) => validatedData[key] !== category[key],);
 
     if (!hasChanges) {
         return createResponse(
@@ -407,13 +429,13 @@ export const updateCategory = async (categoryId, payload = {}, actorId,) => {
     );
 };
 
-// Delete Category
+// حذف دسته‌بندی
 export const deleteCategory = async (categoryId) => {
     const normalizedCategoryId = validateId(categoryId);
 
     validateCategoryExists(normalizedCategoryId);
 
-    const productCount = getCategoryProductCount(normalizedCategoryId);
+    const productCount = getCategoryProductCount(normalizedCategoryId,);
 
     if (productCount > 0) {
         throw createCategoryError(

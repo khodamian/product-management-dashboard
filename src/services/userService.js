@@ -3,7 +3,9 @@ import { mockUsers } from '../mock/users';
 import { mockRoles } from '../mock/roles';
 import { compareValues } from '../utils/filtering/compareValues';
 
+// --------------------------------------------------
 // Response & Error Helpers
+// --------------------------------------------------
 
 const createResponse = (data, message = '', meta = null) => ({
     success: true,
@@ -13,33 +15,34 @@ const createResponse = (data, message = '', meta = null) => ({
 });
 
 const createUserError = (message, code, cause = null) => {
-    const error = new Error(message);
+    const error = new Error(message, cause ? { cause } : undefined,);
 
     error.code = code;
-
-    if (cause) {
-        error.cause = cause;
-    }
 
     return error;
 };
 
+// --------------------------------------------------
+// General Helpers
+// --------------------------------------------------
 
-// General Validation Helpers
+const normalizeText = (value) => typeof value === 'string' ? value.trim() : '';
 
-// Validate payload structure
+const normalizeSearchText = (value) => normalizeText(value).toLowerCase();
+
+const getNextId = (items) => Math.max(0, ...items.map((item) => item.id)) + 1;
+
 const validatePayload = (payload) => {
-    if (
-        payload === null ||
-        typeof payload !== 'object' ||
-        Array.isArray(payload)
-    ) {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
         throw createUserError('ساختار اطلاعات ارسالی معتبر نیست.', 'INVALID_PAYLOAD',);
     }
 };
 
-// Validate ID
 const validateId = (id, entity = 'USER') => {
+    if (id === undefined || id === null || id === '') {
+        throw createUserError('شناسه واردشده معتبر نیست.', `INVALID_${entity}_ID`,);
+    }
+
     const normalizedId = Number(id);
 
     if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
@@ -49,9 +52,8 @@ const validateId = (id, entity = 'USER') => {
     return normalizedId;
 };
 
-// Validate operation actor
 const validateActorId = (actorId) => {
-    const normalizedActorId = validateId(actorId, 'USER',);
+    const normalizedActorId = validateId(actorId);
 
     const actorExists = mockUsers.some((user) => user.id === normalizedActorId,);
 
@@ -62,16 +64,27 @@ const validateActorId = (actorId) => {
     return normalizedActorId;
 };
 
-// Update audit fields
-const updateAuditFields = (entity, actorId) => {
-    const now = new Date().toISOString();
+const validateUserExists = (userId) => {
+    const normalizedUserId = validateId(userId);
 
+    const user = mockUsers.find((item) => item.id === normalizedUserId,);
+
+    if (!user) {
+        throw createUserError('کاربر موردنظر پیدا نشد.', 'USER_NOT_FOUND',);
+    }
+
+    return user;
+};
+
+const updateAuditFields = (entity, actorId, now) => {
     entity.updatedBy = actorId;
     entity.updatedAt = now;
 };
 
+// --------------------------------------------------
+// Safe User Output
+// --------------------------------------------------
 
-// Remove sensitive user information from output
 const getSafeUser = (user) => {
     if (!user) return null;
 
@@ -82,10 +95,10 @@ const getSafeUser = (user) => {
     return safeUser;
 };
 
+// --------------------------------------------------
+// Role Helpers
+// --------------------------------------------------
 
-// Role Validation Helpers
-
-// Normalize role IDs
 const normalizeRoleIds = (roleIds = []) => {
     if (!Array.isArray(roleIds)) {
         throw createUserError('ساختار نقش‌های انتخاب‌شده معتبر نیست.', 'INVALID_ROLE_IDS',);
@@ -103,7 +116,6 @@ const normalizeRoleIds = (roleIds = []) => {
     return [...new Set(normalizedRoleIds)];
 };
 
-// Validate selected roles
 const validateRoleIds = (roleIds) => {
     const invalidRoleId = roleIds.find(
         (roleId) => !mockRoles.some((role) => role.id === roleId,),
@@ -117,9 +129,8 @@ const validateRoleIds = (roleIds) => {
     }
 };
 
-// Validate active user before assigning roles
-const validateActiveUserForRoleAssignment = (isActive, roleIds,) => {
-    if (!isActive && roleIds.length > 0) {
+const validateActiveUserForRoleAssignment = (isActive, addedRoleIds,) => {
+    if (!isActive && addedRoleIds.length > 0) {
         throw createUserError(
             'امکان اختصاص نقش به کاربر غیرفعال وجود ندارد.',
             'INACTIVE_USER_ROLE_ASSIGNMENT',
@@ -127,21 +138,23 @@ const validateActiveUserForRoleAssignment = (isActive, roleIds,) => {
     }
 };
 
-// Check whether two role ID arrays are equal
 const areRoleIdsEqual = (firstIds, secondIds) =>
     firstIds.length === secondIds.length &&
     firstIds.every((id) => secondIds.includes(id));
 
-
+// --------------------------------------------------
 // User Validation Helpers
+// --------------------------------------------------
 
-// Validate unique username and email
 const validateUniqueFields = (data, excludedUserId = null,) => {
-    const username = data.username?.trim().toLowerCase();
-    const email = data.email?.trim().toLowerCase();
+    const username = normalizeSearchText(data.username);
+    const email = normalizeSearchText(data.email);
 
     const duplicateUsername = mockUsers.some(
-        (user) => user.id !== excludedUserId && user.username.toLowerCase() === username,);
+        (user) =>
+            user.id !== excludedUserId &&
+            normalizeSearchText(user.username) === username,
+    );
 
     if (duplicateUsername) {
         throw createUserError('این نام کاربری قبلاً ثبت شده است.', 'DUPLICATE_USERNAME',);
@@ -149,7 +162,9 @@ const validateUniqueFields = (data, excludedUserId = null,) => {
 
     if (email) {
         const duplicateEmail = mockUsers.some(
-            (user) => user.id !== excludedUserId && user.email?.toLowerCase() === email,
+            (user) =>
+                user.id !== excludedUserId &&
+                normalizeSearchText(user.email) === email,
         );
 
         if (duplicateEmail) {
@@ -158,7 +173,10 @@ const validateUniqueFields = (data, excludedUserId = null,) => {
     }
 };
 
-// Normalize email
+// --------------------------------------------------
+// Email Normalization
+// --------------------------------------------------
+
 const normalizeEmail = (email) => {
     if (typeof email !== 'string') {
         throw createUserError('ساختار ایمیل معتبر نیست.', 'INVALID_EMAIL',);
@@ -166,7 +184,6 @@ const normalizeEmail = (email) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Email is optional
     if (!normalizedEmail) {
         return '';
     }
@@ -180,13 +197,13 @@ const normalizeEmail = (email) => {
     return normalizedEmail;
 };
 
-// Normalize Iranian mobile phone number
+// --------------------------------------------------
+// Iranian Phone Number Normalization
+// --------------------------------------------------
+
 const normalizePhoneNumber = (phoneNumber) => {
     if (typeof phoneNumber !== 'string') {
-        throw createUserError(
-            'ساختار شماره تلفن معتبر نیست.',
-            'INVALID_PHONE_NUMBER',
-        );
+        throw createUserError('ساختار شماره تلفن معتبر نیست.', 'INVALID_PHONE_NUMBER',);
     }
 
     let normalizedPhone = phoneNumber
@@ -199,17 +216,13 @@ const normalizePhoneNumber = (phoneNumber) => {
         )
         .replace(/[\s()-]/g, '');
 
-    // Phone number is optional
     if (!normalizedPhone) {
         return '';
     }
 
-    // Normalize country prefix
     if (normalizedPhone.startsWith('+989')) {
         normalizedPhone = `0${normalizedPhone.slice(3)}`;
-    } else if (
-        normalizedPhone.startsWith('00989')
-    ) {
+    } else if (normalizedPhone.startsWith('00989')) {
         normalizedPhone = `0${normalizedPhone.slice(4)}`;
     } else if (/^9\d{9}$/.test(normalizedPhone)) {
         normalizedPhone = `0${normalizedPhone}`;
@@ -225,47 +238,44 @@ const normalizePhoneNumber = (phoneNumber) => {
     return normalizedPhone;
 };
 
-
+// --------------------------------------------------
 // User-Role Synchronization
+// --------------------------------------------------
 
-const syncUserRoles = (user, newRoleIds, actorId,) => {
-    // Store previous role IDs
+const syncUserRoles = (user, newRoleIds, actorId, now,) => {
     const oldRoleIds = [...user.roleIds];
 
-    // Find removed roles
     const removedRoleIds = oldRoleIds.filter((roleId) => !newRoleIds.includes(roleId),);
 
-    // Find added roles
     const addedRoleIds = newRoleIds.filter((roleId) => !oldRoleIds.includes(roleId),);
 
-    // Remove user from roles that are no longer assigned
     removedRoleIds.forEach((roleId) => {
         const role = mockRoles.find((item) => item.id === roleId,);
 
-        if (role) {
+        if (role && role.userIds.includes(user.id)) {
             role.userIds = role.userIds.filter((id) => id !== user.id,);
-            updateAuditFields(role, actorId);
+
+            updateAuditFields(role, actorId, now);
         }
     });
 
-    // Add user to newly assigned roles
     addedRoleIds.forEach((roleId) => {
-        const role = mockRoles.find(
-            (item) => item.id === roleId,
-        );
+        const role = mockRoles.find((item) => item.id === roleId,);
 
         if (role && !role.userIds.includes(user.id)) {
             role.userIds.push(user.id);
-            updateAuditFields(role, actorId);
+
+            updateAuditFields(role, actorId, now);
         }
     });
 
-    // Update user's role IDs
     user.roleIds = [...newRoleIds];
 };
 
-
+// --------------------------------------------------
 // Get Users
+// --------------------------------------------------
+
 export const getUsers = async ({
     search = '',
     filterBy = '',
@@ -290,8 +300,9 @@ export const getUsers = async ({
         throw createUserError('اطلاعات فیلتر معتبر نیست.', 'INVALID_FILTER',);
     }
 
-    const normalizedSearch = search.trim().toLowerCase();
-    const normalizedFilterValue = filterValue.trim().toLowerCase();
+    const normalizedSearch = normalizeSearchText(search);
+    const normalizedFilterBy = normalizeText(filterBy);
+    const normalizedFilterValue = normalizeSearchText(filterValue);
 
     let users = [...mockUsers];
 
@@ -313,7 +324,7 @@ export const getUsers = async ({
     }
 
     // Filter
-    if (filterBy && normalizedFilterValue) {
+    if (normalizedFilterBy) {
         const allowedFilterFields = [
             'firstName',
             'lastName',
@@ -324,52 +335,66 @@ export const getUsers = async ({
             'role',
         ];
 
-        if (!allowedFilterFields.includes(filterBy)) {
-            throw createUserError('فیلد انتخاب‌شده برای فیلتر معتبر نیست.', 'INVALID_FILTER_FIELD',);
+        if (!allowedFilterFields.includes(normalizedFilterBy)) {
+            throw createUserError(
+                'فیلد انتخاب‌شده برای فیلتر معتبر نیست.',
+                'INVALID_FILTER_FIELD',
+            );
         }
 
-        const allowedOperators = ['contains', 'equals'];
+        if (normalizedFilterValue) {
+            const allowedOperators = ['contains', 'equals'];
 
-        if (!allowedOperators.includes(filterOperator)) {
-            throw createUserError('عملگر انتخاب‌شده برای فیلتر معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
-        }
-
-        if (filterBy === 'isActive') {
-            if (filterOperator !== 'equals') {
+            if (!allowedOperators.includes(filterOperator)) {
                 throw createUserError(
-                    'برای فیلتر وضعیت حساب فقط عملگر برابر با مجاز است.',
+                    'عملگر انتخاب‌شده برای فیلتر معتبر نیست.',
                     'INVALID_FILTER_OPERATOR',
                 );
             }
 
-            let activeStatus;
+            // Filter by account status
+            if (normalizedFilterBy === 'isActive') {
+                if (filterOperator !== 'equals') {
+                    throw createUserError(
+                        'برای فیلتر وضعیت حساب فقط عملگر برابر با مجاز است.',
+                        'INVALID_FILTER_OPERATOR',
+                    );
+                }
 
-            if (['فعال', 'active', 'true'].includes(normalizedFilterValue)) {
-                activeStatus = true;
-            } else if (
-                ['غیرفعال', 'inactive', 'false'].includes(normalizedFilterValue)
-            ) {
-                activeStatus = false;
-            } else {
-                throw createUserError(
-                    'مقدار واردشده برای وضعیت حساب معتبر نیست.',
-                    'INVALID_FILTER_VALUE',
+                let activeStatus;
+
+                if (['فعال', 'active', 'true',].includes(normalizedFilterValue)) {
+                    activeStatus = true;
+                } else if (['غیرفعال', 'inactive', 'false',].includes(normalizedFilterValue)) {
+                    activeStatus = false;
+                } else {
+                    throw createUserError(
+                        'مقدار واردشده برای وضعیت حساب معتبر نیست.',
+                        'INVALID_FILTER_VALUE',
+                    );
+                }
+
+                users = users.filter((user) => user.isActive === activeStatus,);
+            }
+
+            // Filter by role name
+            else if (normalizedFilterBy === 'role') {
+                const matchingRoleIds = mockRoles
+                    .filter((role) => compareValues(role.name, normalizedFilterValue, filterOperator,),)
+                    .map((role) => role.id);
+
+                users = users.filter((user) =>
+                    user.roleIds.some((roleId) => matchingRoleIds.includes(roleId),
+                    ),
                 );
             }
 
-            users = users.filter((user) => user.isActive === activeStatus,);
-        } else if (filterBy === 'role') {
-            const matchingRoleIds = mockRoles
-                .filter((role) => compareValues(role.name, normalizedFilterValue, filterOperator,),)
-                .map((role) => role.id);
-
-            users = users.filter((user) =>
-                user.roleIds.some((roleId) => matchingRoleIds.includes(roleId),),
-            );
-        } else {
-            users = users.filter((user) =>
-                compareValues(user[filterBy], normalizedFilterValue, filterOperator,),
-            );
+            // Filter by user fields
+            else {
+                users = users.filter((user) =>
+                    compareValues(user[normalizedFilterBy], normalizedFilterValue, filterOperator,),
+                );
+            }
         }
     }
 
@@ -384,16 +409,23 @@ export const getUsers = async ({
         'isActive',
     ];
 
-    if (!allowedSortFields.includes(sortBy)) {
-        throw createUserError('فیلد انتخاب‌شده برای مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
+    if (typeof sortBy !== 'string' || !allowedSortFields.includes(sortBy)) {
+        throw createUserError(
+            'فیلد انتخاب‌شده برای مرتب‌سازی معتبر نیست.',
+            'INVALID_SORT_FIELD',
+        );
+    }
+
+    if (!['asc', 'desc'].includes(sortOrder)) {
+        throw createUserError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
     }
 
     users.sort((a, b) => {
         const valueA = a[sortBy];
         const valueB = b[sortBy];
 
-        // Keep empty values at the end in both sort directions
         const isEmptyA = valueA === null || valueA === undefined;
+
         const isEmptyB = valueB === null || valueB === undefined;
 
         if (isEmptyA && isEmptyB) return 0;
@@ -405,18 +437,17 @@ export const getUsers = async ({
                 ? valueA.localeCompare(valueB)
                 : valueA - valueB;
 
-        return sortOrder === 'asc'
-            ? comparison
-            : -comparison;
+        return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     // Pagination
-    const normalizedPage = Math.max(1, Math.floor(Number(page) || 1));
+    const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
 
     const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
 
     const total = users.length;
-    const totalPages = Math.ceil(total / normalizedPageSize);
+
+    const totalPages = Math.ceil(total / normalizedPageSize,);
 
     const startIndex = (normalizedPage - 1) * normalizedPageSize;
 
@@ -434,17 +465,12 @@ export const getUsers = async ({
     );
 };
 
-
+// --------------------------------------------------
 // Get User By ID
+// --------------------------------------------------
 
 export const getUserById = async (userId) => {
-    const normalizedUserId = validateId(userId);
-
-    const user = mockUsers.find((item) => item.id === normalizedUserId,);
-
-    if (!user) {
-        throw createUserError('کاربر موردنظر پیدا نشد.', 'USER_NOT_FOUND',);
-    }
+    const user = validateUserExists(userId);
 
     return createResponse(
         getSafeUser(user),
@@ -452,8 +478,9 @@ export const getUserById = async (userId) => {
     );
 };
 
-
+// --------------------------------------------------
 // Create User
+// --------------------------------------------------
 
 export const createUser = async (payload = {}) => {
     validatePayload(payload);
@@ -490,13 +517,11 @@ export const createUser = async (payload = {}) => {
 
     // Validate account status
     if (typeof isActive !== 'boolean') {
-        throw createUserError(
-            'وضعیت حساب کاربری معتبر نیست.',
-            'INVALID_USER_STATUS',
-        );
+        throw createUserError('وضعیت حساب کاربری معتبر نیست.', 'INVALID_USER_STATUS',);
     }
 
-    const normalizedUsername = username.trim().toLowerCase();
+    // Normalize user information
+    const normalizedUsername = normalizeSearchText(username);
 
     const normalizedEmail = normalizeEmail(email);
 
@@ -510,7 +535,6 @@ export const createUser = async (payload = {}) => {
 
     validateRoleIds(normalizedRoleIds);
 
-    // Only active users can be assigned to roles
     validateActiveUserForRoleAssignment(isActive, normalizedRoleIds,);
 
     // Validate actor before mutation
@@ -518,15 +542,15 @@ export const createUser = async (payload = {}) => {
 
     const now = new Date().toISOString();
 
-    // Create new user
+    // Create user
     const newUser = {
-        id: Math.max(0, ...mockUsers.map((user) => user.id),) + 1,
+        id: getNextId(mockUsers),
 
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         username: normalizedUsername,
 
-        // Only for Mock testing environment
+        // Mock environment only
         passwordHash: `mock-hash-${initialPassword}`,
 
         email: normalizedEmail,
@@ -545,11 +569,11 @@ export const createUser = async (payload = {}) => {
         updatedBy: createdBy,
     };
 
-    // Add user to mock data
+    // Add user
     mockUsers.push(newUser);
 
     // Synchronize user-role relationships
-    syncUserRoles(newUser, normalizedRoleIds, createdBy,);
+    syncUserRoles(newUser, normalizedRoleIds, createdBy, now,);
 
     return createResponse(
         getSafeUser(newUser),
@@ -557,24 +581,14 @@ export const createUser = async (payload = {}) => {
     );
 };
 
-
+// --------------------------------------------------
 // Update User
+// --------------------------------------------------
 
 export const updateUser = async (userId, payload = {}) => {
     validatePayload(payload);
 
-    const normalizedUserId = validateId(userId);
-
-    const user = mockUsers.find(
-        (item) => item.id === normalizedUserId,
-    );
-
-    if (!user) {
-        throw createUserError(
-            'کاربر موردنظر پیدا نشد.',
-            'USER_NOT_FOUND',
-        );
-    }
+    const user = validateUserExists(userId);
 
     const {
         firstName,
@@ -593,14 +607,8 @@ export const updateUser = async (userId, payload = {}) => {
 
     // Validate first name
     if (firstName !== undefined) {
-        if (
-            typeof firstName !== 'string' ||
-            !firstName.trim()
-        ) {
-            throw createUserError(
-                'نام کاربر نمی‌تواند خالی باشد.',
-                'INVALID_FIRST_NAME',
-            );
+        if (typeof firstName !== 'string' || !firstName.trim()) {
+            throw createUserError('نام کاربر نمی‌تواند خالی باشد.', 'INVALID_FIRST_NAME',);
         }
 
         updates.firstName = firstName.trim();
@@ -608,14 +616,8 @@ export const updateUser = async (userId, payload = {}) => {
 
     // Validate last name
     if (lastName !== undefined) {
-        if (
-            typeof lastName !== 'string' ||
-            !lastName.trim()
-        ) {
-            throw createUserError(
-                'نام خانوادگی نمی‌تواند خالی باشد.',
-                'INVALID_LAST_NAME',
-            );
+        if (typeof lastName !== 'string' || !lastName.trim()) {
+            throw createUserError('نام خانوادگی نمی‌تواند خالی باشد.', 'INVALID_LAST_NAME',);
         }
 
         updates.lastName = lastName.trim();
@@ -623,17 +625,11 @@ export const updateUser = async (userId, payload = {}) => {
 
     // Validate username
     if (username !== undefined) {
-        if (
-            typeof username !== 'string' ||
-            !username.trim()
-        ) {
-            throw createUserError(
-                'نام کاربری نمی‌تواند خالی باشد.',
-                'INVALID_USERNAME',
-            );
+        if (typeof username !== 'string' || !username.trim()) {
+            throw createUserError('نام کاربری نمی‌تواند خالی باشد.', 'INVALID_USERNAME',);
         }
 
-        updates.username = username.trim().toLowerCase();
+        updates.username = normalizeSearchText(username);
     }
 
     // Validate email
@@ -655,10 +651,7 @@ export const updateUser = async (userId, payload = {}) => {
     // Validate account status
     if (isActive !== undefined) {
         if (typeof isActive !== 'boolean') {
-            throw createUserError(
-                'وضعیت حساب کاربری معتبر نیست.',
-                'INVALID_USER_STATUS',
-            );
+            throw createUserError('وضعیت حساب کاربری معتبر نیست.', 'INVALID_USER_STATUS',);
         }
 
         updates.isActive = isActive;
@@ -694,52 +687,44 @@ export const updateUser = async (userId, payload = {}) => {
         user.id,
     );
 
-    // Determine whether role assignments have changed
+    // Check role changes
     const rolesChanged =
         normalizedRoleIds !== undefined &&
         !areRoleIdsEqual(user.roleIds, normalizedRoleIds);
 
-    // Determine whether user fields have changed
+    // Check user field changes
     const userFieldsChanged = Object.keys(updates).some(
         (key) => updates[key] !== user[key],
     );
 
     const hasChanges = userFieldsChanged || rolesChanged;
 
-    // Apply changes only when actual data has changed
+    // Apply changes only when actual changes exist
     if (hasChanges) {
-        const effectiveIsActive =
-            updates.isActive ?? user.isActive;
+        const effectiveIsActive = updates.isActive ?? user.isActive;
 
         // Validate newly assigned roles
         if (rolesChanged) {
-            const addedRoleIds = normalizedRoleIds.filter(
-                (roleId) => !user.roleIds.includes(roleId),
-            );
+            const addedRoleIds = normalizedRoleIds.filter((roleId) => !user.roleIds.includes(roleId),);
 
-            validateActiveUserForRoleAssignment(
-                effectiveIsActive,
-                addedRoleIds,
-            );
+            validateActiveUserForRoleAssignment(effectiveIsActive, addedRoleIds,);
         }
 
         // Validate actor before mutation
         const updatedBy = validateActorId(actorId);
 
+        const now = new Date().toISOString();
+
         // Synchronize role relationships
         if (rolesChanged) {
-            syncUserRoles(
-                user,
-                normalizedRoleIds,
-                updatedBy,
-            );
+            syncUserRoles(user, normalizedRoleIds, updatedBy, now,);
         }
 
-        // Apply user data changes
+        // Apply user changes
         Object.assign(user, updates);
 
-        // Update user audit fields
-        updateAuditFields(user, updatedBy);
+        // Update audit fields
+        updateAuditFields(user, updatedBy, now);
     }
 
     return createResponse(
@@ -748,28 +733,25 @@ export const updateUser = async (userId, payload = {}) => {
     );
 };
 
-
+// --------------------------------------------------
 // Update User Status
+// --------------------------------------------------
 
 export const updateUserStatus = async (userId, isActive, actorId,) => {
     if (typeof isActive !== 'boolean') {
-        throw createUserError(
-            'وضعیت حساب کاربری معتبر نیست.',
-            'INVALID_USER_STATUS',
-        );
+        throw createUserError('وضعیت حساب کاربری معتبر نیست.', 'INVALID_USER_STATUS',);
     }
 
-    return updateUser(userId, {
-        isActive,
-        actorId,
-    });
+    return updateUser(userId, { isActive, actorId, });
 };
 
+// --------------------------------------------------
 // Delete User
+// --------------------------------------------------
+
 export const deleteUser = async (userId, actorId) => {
     const normalizedUserId = validateId(userId);
 
-    // Find user index
     const userIndex = mockUsers.findIndex((item) => item.id === normalizedUserId,);
 
     if (userIndex === -1) {
@@ -779,26 +761,24 @@ export const deleteUser = async (userId, actorId) => {
     // Validate actor before mutation
     const deletedBy = validateActorId(actorId);
 
-    // Get user before deletion
     const deletedUser = mockUsers[userIndex];
 
-    // Remove all user-role relationships
+    const now = new Date().toISOString();
+
+    // Remove user-role relationships
     const oldRoleIds = [...deletedUser.roleIds];
 
     oldRoleIds.forEach((roleId) => {
-        const role = mockRoles.find(
-            (item) => item.id === roleId,
-        );
+        const role = mockRoles.find((item) => item.id === roleId,);
 
         if (role && role.userIds.includes(deletedUser.id)) {
             role.userIds = role.userIds.filter((id) => id !== deletedUser.id,);
 
-            // Update role audit fields
-            updateAuditFields(role, deletedBy);
+            updateAuditFields(role, deletedBy, now);
         }
     });
 
-    // Delete user after synchronizing role relationships
+    // Delete user after relationship synchronization
     mockUsers.splice(userIndex, 1);
 
     return createResponse(
@@ -806,4 +786,3 @@ export const deleteUser = async (userId, actorId) => {
         'کاربر با موفقیت حذف شد.',
     );
 };
-

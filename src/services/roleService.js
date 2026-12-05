@@ -4,9 +4,11 @@ import { mockUsers } from '../mock/users';
 import { mockPermissions } from '../mock/permissions';
 import { availableRoleIcons } from '../constants/roleIcons';
 import { compareValues } from '../utils/filtering/compareValues';
+
+// --------------------------------------------------
+// Response Helper
 // --------------------------------------------------
 
-// Response Helper
 const createResponse = (data, message = '', meta = null) => ({
     success: true,
     data,
@@ -14,173 +16,87 @@ const createResponse = (data, message = '', meta = null) => ({
     meta,
 });
 
+// --------------------------------------------------
 // Error Helper
+// --------------------------------------------------
+
 const createRoleError = (message, code, cause = null) => {
-    const error = new Error(message);
+    const error = new Error(message, cause ? { cause } : undefined,);
 
     error.code = code;
-
-    if (cause) {
-        error.cause = cause;
-    }
 
     return error;
 };
 
-// ID Validation
-const validateId = (id, entity = 'ROLE') => {
-    const normalizedId = Number(id);
+// --------------------------------------------------
+// General Helpers
+// --------------------------------------------------
 
-    if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
-        throw createRoleError('شناسه معتبر نیست.', `INVALID_${entity}_ID`,);
-    }
+const normalizeText = (value) => value.trim();
 
-    return normalizedId;
+const normalizeSearchText = (value) => value.trim().toLowerCase();
+
+const getNextId = (items) => {
+    return Math.max(0, ...items.map((item) => item.id)) + 1;
 };
 
-// Actor Validation
-const validateActorId = (actorId) => {
+const validateId = (id, entity = 'ROLE') => {
     if (
-        actorId === undefined ||
-        actorId === null ||
-        !Number.isInteger(Number(actorId)) ||
-        Number(actorId) <= 0
+        id === undefined ||
+        id === null ||
+        id === '' ||
+        !Number.isInteger(Number(id)) ||
+        Number(id) <= 0
     ) {
-        throw createRoleError('شناسه کاربر انجام‌دهنده عملیات معتبر نیست.', 'INVALID_ACTOR_ID',);
+        throw createRoleError(
+            'شناسه معتبر نیست.',
+            `INVALID_${entity}_ID`,
+        );
     }
 
-    const normalizedActorId = Number(actorId);
+    return Number(id);
+};
 
-    const actorExists = mockUsers.some(
-        (user) => user.id === normalizedActorId,
-    );
+const validateActorId = (actorId) => {
+    const normalizedActorId = validateId(actorId, 'ACTOR');
+
+    const actorExists = mockUsers.some((user) => user.id === normalizedActorId,);
 
     if (!actorExists) {
-        throw createRoleError(
-            'کاربر انجام‌دهنده عملیات وجود ندارد.',
-            'ACTOR_NOT_FOUND',
-        );
+        throw createRoleError('کاربر انجام‌دهنده عملیات وجود ندارد.', 'ACTOR_NOT_FOUND',);
     }
 
     return normalizedActorId;
 };
 
-// Update Audit Fields
-const updateAuditFields = (entity, actorId, now) => {
-    entity.updatedAt = now;
-    entity.updatedBy = actorId;
-};
-
-// Payload Validation
 const validatePayload = (payload) => {
-    if (
-        !payload ||
-        typeof payload !== 'object' ||
-        Array.isArray(payload)
-    ) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw createRoleError('اطلاعات ارسالی معتبر نیست.', 'INVALID_PAYLOAD',);
     }
-
-    if (
-        payload.name !== undefined &&
-        (typeof payload.name !== 'string' || !payload.name.trim())
-    ) {
-        throw createRoleError('نام نقش الزامی است.', 'INVALID_ROLE_NAME',);
-    }
-
-    if (payload.description !== undefined && typeof payload.description !== 'string') {
-        throw createRoleError('توضیحات نقش باید از نوع رشته باشد.', 'INVALID_ROLE_DESCRIPTION',);
-    }
-
-    if (payload.iconName !== undefined && !availableRoleIcons.includes(payload.iconName)) {
-        throw createRoleError('آیکن انتخاب‌شده معتبر نیست.', 'INVALID_ROLE_ICON',);
-    }
-
-    if (payload.isActive !== undefined && typeof payload.isActive !== 'boolean') {
-        throw createRoleError('وضعیت نقش معتبر نیست.', 'INVALID_ROLE_STATUS',);
-    }
-
-    if (payload.userIds !== undefined && !Array.isArray(payload.userIds)) {
-        throw createRoleError('فهرست شناسه کاربران معتبر نیست.', 'INVALID_USER_IDS',);
-    }
-
-    if (payload.permissionIds !== undefined && !Array.isArray(payload.permissionIds)) {
-        throw createRoleError('فهرست شناسه مجوزها معتبر نیست.', 'INVALID_PERMISSION_IDS',);
-    }
 };
 
-// Normalize IDs
 const normalizeIds = (ids, entity) => {
     if (!Array.isArray(ids)) {
         throw createRoleError('فهرست شناسه‌ها معتبر نیست.', `INVALID_${entity}_IDS`,);
     }
 
     const normalizedIds = ids.map((id) => {
-        const normalizedId = Number(id);
-
-        if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+        if (
+            id === undefined ||
+            id === null ||
+            id === '' ||
+            !Number.isInteger(Number(id)) ||
+            Number(id) <= 0
+        ) {
             throw createRoleError('یکی از شناسه‌ها معتبر نیست.', `INVALID_${entity}_IDS`,);
         }
 
-        return normalizedId;
+        return Number(id);
     });
 
-    // حذف شناسه‌های تکراری
     return [...new Set(normalizedIds)];
 };
 
-// Validate Users
-const validateUserIds = (userIds) => {
-    // بررسی وجود تمام کاربران
-    const invalidIds = userIds.filter(
-        (id) => !mockUsers.some((user) => user.id === id),
-    );
-
-    if (invalidIds.length > 0) {
-        throw createRoleError('یک یا چند کاربر در سیستم وجود ندارند.', 'USER_NOT_FOUND',);
-    }
-
-    // فقط کاربران فعال اجازه اختصاص به نقش دارند
-    const inactiveUsers = userIds.filter((id) => {
-        const user = mockUsers.find((item) => item.id === id);
-
-        return user.isActive !== true;
-    });
-
-    if (inactiveUsers.length > 0) {
-        throw createRoleError(
-            'فقط کاربران فعال می‌توانند به نقش اختصاص داده شوند.',
-            'INACTIVE_USER',
-        );
-    }
-};
-
-// Validate Permissions
-const validatePermissionIds = (permissionIds) => {
-    const invalidIds = permissionIds.filter(
-        (id) => !mockPermissions.some((permission) => permission.id === id,),
-    );
-
-    if (invalidIds.length > 0) {
-        throw createRoleError('یک یا چند مجوز در سیستم وجود ندارند.', 'PERMISSION_NOT_FOUND',);
-    }
-};
-
-// Validate Unique Role Name
-const validateUniqueName = (name, excludedRoleId = null,) => {
-    const normalizedName = name.trim().toLowerCase();
-
-    const duplicateRole = mockRoles.some(
-        (role) =>
-            role.id !== excludedRoleId && role.name.trim().toLowerCase() === normalizedName,
-    );
-
-    if (duplicateRole) {
-        throw createRoleError('نقشی با این نام از قبل وجود دارد.', 'DUPLICATE_ROLE_NAME',);
-    }
-};
-
-// Check Array Equality
 const areArraysEqual = (firstArray, secondArray) => {
     return (
         firstArray.length === secondArray.length &&
@@ -188,19 +104,132 @@ const areArraysEqual = (firstArray, secondArray) => {
     );
 };
 
-// Synchronize Role and Users
-const syncRoleUsers = (role, newUserIds, actorId, now,) => {
+// --------------------------------------------------
+// Entity Validation
+// --------------------------------------------------
+
+const validateRoleExists = (roleId) => {
+    const role = mockRoles.find((item) => item.id === roleId,);
+
+    if (!role) {
+        throw createRoleError('نقش موردنظر پیدا نشد.', 'ROLE_NOT_FOUND',);
+    }
+
+    return role;
+};
+
+const validateUserExists = (userId) => {
+    const user = mockUsers.find((item) => item.id === userId,);
+
+    if (!user) {
+        throw createRoleError('کاربر موردنظر پیدا نشد.', 'USER_NOT_FOUND',);
+    }
+
+    return user;
+};
+
+const validatePermissionExists = (permissionId) => {
+    const permission = mockPermissions.find((item) => item.id === permissionId,);
+
+    if (!permission) {
+        throw createRoleError('مجوز موردنظر پیدا نشد.', 'PERMISSION_NOT_FOUND',);
+    }
+
+    return permission;
+};
+
+// --------------------------------------------------
+// Role Validation
+// --------------------------------------------------
+
+const validateRoleName = (name, excludedRoleId = null) => {
+    if (typeof name !== 'string' || !name.trim()) {
+        throw createRoleError('نام نقش الزامی است.', 'INVALID_ROLE_NAME',);
+    }
+
+    const normalizedName = normalizeSearchText(name);
+
+    const duplicateRole = mockRoles.some(
+        (role) =>
+            role.id !== excludedRoleId &&
+            normalizeSearchText(role.name) === normalizedName,
+    );
+
+    if (duplicateRole) {
+        throw createRoleError(
+            'نقشی با این نام از قبل وجود دارد.',
+            'DUPLICATE_ROLE_NAME',
+        );
+    }
+
+    return normalizeText(name);
+};
+
+const validateRoleDescription = (description) => {
+    if (typeof description !== 'string') {
+        throw createRoleError('توضیحات نقش باید از نوع رشته باشد.', 'INVALID_ROLE_DESCRIPTION',);
+    }
+
+    return normalizeText(description);
+};
+
+const validateRoleIcon = (iconName) => {
+    if (typeof iconName !== 'string' || !availableRoleIcons.includes(iconName)) {
+        throw createRoleError('آیکن انتخاب‌شده معتبر نیست.', 'INVALID_ROLE_ICON',);
+    }
+
+    return iconName;
+};
+
+const validateRoleStatus = (isActive) => {
+    if (typeof isActive !== 'boolean') {
+        throw createRoleError('وضعیت نقش معتبر نیست.', 'INVALID_ROLE_STATUS',);
+    }
+
+    return isActive;
+};
+
+const validateUserIds = (userIds) => {
+    userIds.forEach((userId) => {
+        const user = validateUserExists(userId);
+
+        if (user.isActive !== true) {
+            throw createRoleError(
+                'فقط کاربران فعال می‌توانند به نقش اختصاص داده شوند.',
+                'INACTIVE_USER',
+            );
+        }
+    });
+};
+
+const validatePermissionIds = (permissionIds) => {
+    permissionIds.forEach((permissionId) => {
+        validatePermissionExists(permissionId);
+    });
+};
+
+// --------------------------------------------------
+// Audit Helper
+// --------------------------------------------------
+
+const updateAuditFields = (entity, actorId, now) => {
+    entity.updatedAt = now;
+    entity.updatedBy = actorId;
+};
+
+// --------------------------------------------------
+// Relationship Helpers
+// --------------------------------------------------
+
+const syncRoleUsers = (role, newUserIds, actorId, now) => {
     const normalizedUserIds = [...newUserIds];
 
-    // همگام‌سازی ارتباط نقش با تمام کاربران
     mockUsers.forEach((user) => {
         const currentRoleIds = user.roleIds || [];
 
         const shouldHaveRole = normalizedUserIds.includes(user.id);
-
         const currentlyHasRole = currentRoleIds.includes(role.id);
 
-        // اگر وضعیت ارتباط تغییر نکرده باشد، نیازی به تغییر نیست
         if (shouldHaveRole === currentlyHasRole) {
             return;
         }
@@ -211,19 +240,15 @@ const syncRoleUsers = (role, newUserIds, actorId, now,) => {
             user.roleIds = currentRoleIds.filter((roleId) => roleId !== role.id,);
         }
 
-        // به‌روزرسانی Audit کاربر متأثر
         updateAuditFields(user, actorId, now);
     });
 
-    // به‌روزرسانی کاربران مرتبط در نقش
     role.userIds = normalizedUserIds;
 };
 
-// Synchronize Role and Permissions
-const syncRolePermissions = (role, newPermissionIds, actorId, now,) => {
+const syncRolePermissions = (role, newPermissionIds, actorId, now) => {
     const normalizedPermissionIds = [...newPermissionIds];
 
-    // همگام‌سازی ارتباط نقش با تمام مجوزها
     mockPermissions.forEach((permission) => {
         const currentRoleIds = permission.roleIds || [];
 
@@ -231,7 +256,6 @@ const syncRolePermissions = (role, newPermissionIds, actorId, now,) => {
 
         const currentlyHasRole = currentRoleIds.includes(role.id);
 
-        // اگر وضعیت ارتباط تغییر نکرده باشد، نیازی به تغییر نیست
         if (shouldHaveRole === currentlyHasRole) {
             return;
         }
@@ -242,15 +266,16 @@ const syncRolePermissions = (role, newPermissionIds, actorId, now,) => {
             permission.roleIds = currentRoleIds.filter((roleId) => roleId !== role.id,);
         }
 
-        // به‌روزرسانی Audit مجوز متأثر
         updateAuditFields(permission, actorId, now);
     });
 
-    // به‌روزرسانی مجوزهای مرتبط در نقش
     role.permissionIds = normalizedPermissionIds;
 };
 
-//get Roles
+// --------------------------------------------------
+// Get Roles
+// --------------------------------------------------
+
 export const getRoles = async ({
     search = '',
     filterBy = '',
@@ -270,12 +295,12 @@ export const getRoles = async ({
 
     // General search
     if (search.trim()) {
-        const normalizedSearch = search.trim().toLowerCase();
+        const normalizedSearch = normalizeSearchText(search);
 
         filteredRoles = filteredRoles.filter(
             (role) =>
-                role.name.toLowerCase().includes(normalizedSearch) ||
-                (role.description || '').toLowerCase().includes(normalizedSearch),
+                normalizeSearchText(role.name).includes(normalizedSearch) ||
+                normalizeSearchText(role.description || '').includes(normalizedSearch),
         );
     }
 
@@ -288,9 +313,9 @@ export const getRoles = async ({
         throw createRoleError('اطلاعات فیلتر معتبر نیست.', 'INVALID_FILTER',);
     }
 
-    // Filter
-    const normalizedValue = filterValue.trim().toLowerCase();
+    const normalizedValue = normalizeSearchText(filterValue);
 
+    // Filter
     if (filterBy && normalizedValue) {
         const allowedFilterFields = [
             'id',
@@ -307,13 +332,7 @@ export const getRoles = async ({
             throw createRoleError('فیلد انتخاب‌شده برای فیلتر معتبر نیست.', 'INVALID_FILTER_FIELD',);
         }
 
-        // Validate operator
-        const allowedOperators = [
-            'contains',
-            'equals',
-            'greaterThan',
-            'lessThan',
-        ];
+        const allowedOperators = ['contains', 'equals', 'greaterThan', 'lessThan',];
 
         if (!allowedOperators.includes(filterOperator)) {
             throw createRoleError(
@@ -360,13 +379,14 @@ export const getRoles = async ({
 
             const matchingUserIds = mockUsers
                 .filter((user) => {
-                    const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ');
+                    const fullName = [user.firstName, user.lastName,].filter(Boolean).join(' ');
+
                     return compareValues(fullName, normalizedValue, filterOperator,);
                 })
                 .map((user) => user.id);
 
-            filteredRoles = filteredRoles.filter((role) =>
-                matchingUserIds.some((userId) => (role.userIds || []).includes(userId),),
+            filteredRoles = filteredRoles.filter(
+                (role) => matchingUserIds.some((userId) => (role.userIds || []).includes(userId),),
             );
         }
 
@@ -380,15 +400,14 @@ export const getRoles = async ({
             }
 
             const matchingPermissionIds = mockPermissions
-                .filter((permission) =>
-                    compareValues(permission.name, normalizedValue, filterOperator,),
-                )
+                .filter((permission) => compareValues(permission.name, normalizedValue, filterOperator,),)
                 .map((permission) => permission.id);
 
-            filteredRoles = filteredRoles.filter((role) =>
-                matchingPermissionIds.some((permissionId) =>
-                    (role.permissionIds || []).includes(permissionId),
-                ),
+            filteredRoles = filteredRoles.filter(
+                (role) =>
+                    matchingPermissionIds.some(
+                        (permissionId) => (role.permissionIds || []).includes(permissionId),
+                    ),
             );
         }
 
@@ -416,21 +435,37 @@ export const getRoles = async ({
                 ['createdAt', 'updatedAt'].includes(filterBy) &&
                 !['equals', 'greaterThan', 'lessThan'].includes(filterOperator)
             ) {
-                throw createRoleError('عملگر انتخاب‌شده برای تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
+                throw createRoleError(
+                    'عملگر انتخاب‌شده برای تاریخ معتبر نیست.',
+                    'INVALID_FILTER_OPERATOR',
+                );
             }
 
-            if (filterBy === 'name' || filterBy === 'description') {
-                if (!['contains', 'equals'].includes(filterOperator)) {
-                    throw createRoleError(
-                        'عملگر انتخاب‌شده برای فیلد متنی معتبر نیست.',
-                        'INVALID_FILTER_OPERATOR',
-                    );
+            if (
+                ['name', 'description'].includes(filterBy) &&
+                !['contains', 'equals'].includes(filterOperator)
+            ) {
+                throw createRoleError(
+                    'عملگر انتخاب‌شده برای فیلد متنی معتبر نیست.',
+                    'INVALID_FILTER_OPERATOR',
+                );
+            }
+
+            filteredRoles = filteredRoles.filter((role) => {
+                let actualValue = role[filterBy];
+                let comparisonValue = normalizedValue;
+
+                if (['createdAt', 'updatedAt'].includes(filterBy)) {
+                    actualValue = new Date(actualValue).getTime();
+                    comparisonValue = new Date(filterValue).getTime();
+
+                    if (Number.isNaN(comparisonValue)) {
+                        throw createRoleError('مقدار تاریخ معتبر نیست.', 'INVALID_FILTER_VALUE',);
+                    }
                 }
-            }
 
-            filteredRoles = filteredRoles.filter((role) =>
-                compareValues(role[filterBy], normalizedValue, filterOperator,),
-            );
+                return compareValues(actualValue, comparisonValue, filterOperator,);
+            });
         }
     }
 
@@ -438,14 +473,20 @@ export const getRoles = async ({
     const allowedSortFields = ['id', 'name', 'createdAt', 'updatedAt',];
 
     if (!allowedSortFields.includes(sortBy)) {
-        throw createRoleError('فیلد انتخاب‌شده برای مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
+        throw createRoleError(
+            'فیلد انتخاب‌شده برای مرتب‌سازی معتبر نیست.',
+            'INVALID_SORT_FIELD',
+        );
+    }
+
+    if (!['asc', 'desc'].includes(sortOrder)) {
+        throw createRoleError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
     }
 
     filteredRoles.sort((a, b) => {
         const valueA = a[sortBy];
         const valueB = b[sortBy];
 
-        // Keep empty values at the end in both sort directions
         const isEmptyA = valueA === null || valueA === undefined;
         const isEmptyB = valueB === null || valueB === undefined;
 
@@ -454,14 +495,11 @@ export const getRoles = async ({
         if (isEmptyB) return -1;
 
         const comparison =
-            typeof valueA === 'string' &&
-                typeof valueB === 'string'
+            typeof valueA === 'string' && typeof valueB === 'string'
                 ? valueA.localeCompare(valueB)
                 : valueA - valueB;
 
-        return sortOrder === 'asc'
-            ? comparison
-            : -comparison;
+        return sortOrder === 'asc' ? comparison : -comparison;
     });
 
     // Pagination
@@ -487,29 +525,26 @@ export const getRoles = async ({
     );
 };
 
-
+// --------------------------------------------------
 // Get Role By ID
+// --------------------------------------------------
+
 export const getRoleById = async (roleId) => {
     const normalizedRoleId = validateId(roleId);
 
-    const role = mockRoles.find((item) => item.id === normalizedRoleId,);
-
-    if (!role) {
-        throw createRoleError('نقش موردنظر پیدا نشد.', 'ROLE_NOT_FOUND',);
-    }
+    const role = validateRoleExists(normalizedRoleId);
 
     return createResponse(role, 'اطلاعات نقش با موفقیت دریافت شد.',);
 };
 
+// --------------------------------------------------
 // Get Roles By User ID
+// --------------------------------------------------
+
 export const getRolesByUserId = async (userId) => {
     const normalizedUserId = validateId(userId, 'USER');
 
-    const user = mockUsers.find((item) => item.id === normalizedUserId,);
-
-    if (!user) {
-        throw createRoleError('کاربر موردنظر پیدا نشد.', 'USER_NOT_FOUND',);
-    }
+    validateUserExists(normalizedUserId);
 
     const roles = mockRoles.filter(
         (role) => (role.userIds || []).includes(normalizedUserId),
@@ -521,20 +556,17 @@ export const getRolesByUserId = async (userId) => {
     );
 };
 
+// --------------------------------------------------
 // Get Roles By Permission ID
+// --------------------------------------------------
+
 export const getRolesByPermissionId = async (permissionId) => {
     const normalizedPermissionId = validateId(permissionId, 'PERMISSION',);
 
-    const permission = mockPermissions.find(
-        (item) => item.id === normalizedPermissionId,
-    );
-
-    if (!permission) {
-        throw createRoleError('مجوز موردنظر پیدا نشد.', 'PERMISSION_NOT_FOUND',);
-    }
+    validatePermissionExists(normalizedPermissionId);
 
     const roles = mockRoles.filter(
-        (role) => (role.permissionIds || []).includes(normalizedPermissionId,),
+        (role) => (role.permissionIds || []).includes(normalizedPermissionId),
     );
 
     return createResponse(
@@ -543,7 +575,10 @@ export const getRolesByPermissionId = async (permissionId) => {
     );
 };
 
+// --------------------------------------------------
 // Create Role
+// --------------------------------------------------
+
 export const createRole = async (payload = {}, actorId) => {
     validatePayload(payload);
 
@@ -556,49 +591,38 @@ export const createRole = async (payload = {}, actorId) => {
         isActive = true,
     } = payload;
 
-    // Name validation
-    if (!name || !name.trim()) {
-        throw createRoleError('نام نقش الزامی است.', 'INVALID_ROLE_NAME',);
-    }
+    const normalizedName = validateRoleName(name);
+    const normalizedDescription = validateRoleDescription(description);
+    const normalizedIconName = iconName === '' ? '' : validateRoleIcon(iconName);
+    const normalizedStatus = validateRoleStatus(isActive);
 
-    validateUniqueName(name);
-
-    // Normalize selected IDs
-    const normalizedUserIds = normalizeIds(userIds, 'USER',);
-
+    const normalizedUserIds = normalizeIds(userIds, 'USER');
     const normalizedPermissionIds = normalizeIds(permissionIds, 'PERMISSION',);
 
-    // Validate selected users and permissions
+    // Validate relationships before mutation
     validateUserIds(normalizedUserIds);
     validatePermissionIds(normalizedPermissionIds);
 
-    // Validate actor
     const normalizedActorId = validateActorId(actorId);
 
     const now = new Date().toISOString();
 
     const newRole = {
-        id: Math.max(0, ...mockRoles.map((role) => role.id),) + 1,
-
-        name: name.trim(),
-        description: description.trim(),
-        iconName: iconName.trim(),
-
+        id: getNextId(mockRoles),
+        name: normalizedName,
+        description: normalizedDescription,
+        iconName: normalizedIconName,
         permissionIds: [],
         userIds: [],
-
-        isActive,
-
+        isActive: normalizedStatus,
         createdAt: now,
         updatedAt: now,
         createdBy: normalizedActorId,
         updatedBy: normalizedActorId,
     };
 
-    // Add new role
     mockRoles.push(newRole);
 
-    // Synchronize relationships
     syncRoleUsers(newRole, normalizedUserIds, normalizedActorId, now,);
 
     syncRolePermissions(newRole, normalizedPermissionIds, normalizedActorId, now,);
@@ -609,24 +633,37 @@ export const createRole = async (payload = {}, actorId) => {
     );
 };
 
+// --------------------------------------------------
 // Update Role
-export const updateRole = async (roleId, payload = {}, actorId,) => {
+// --------------------------------------------------
+
+export const updateRole = async (roleId, payload = {}, actorId) => {
     const normalizedRoleId = validateId(roleId);
 
-    const role = mockRoles.find((item) => item.id === normalizedRoleId,);
-
-    if (!role) {
-        throw createRoleError('نقش موردنظر پیدا نشد.', 'ROLE_NOT_FOUND',);
-    }
+    const role = validateRoleExists(normalizedRoleId);
 
     validatePayload(payload);
 
-    // Validate name
+    // Validate basic fields
+    const updates = {};
+
     if (payload.name !== undefined) {
-        validateUniqueName(payload.name, normalizedRoleId,);
+        updates.name = validateRoleName(payload.name, normalizedRoleId,);
     }
 
-    // Validate users before changing anything
+    if (payload.description !== undefined) {
+        updates.description = validateRoleDescription(payload.description,);
+    }
+
+    if (payload.iconName !== undefined) {
+        updates.iconName = validateRoleIcon(payload.iconName);
+    }
+
+    if (payload.isActive !== undefined) {
+        updates.isActive = validateRoleStatus(payload.isActive);
+    }
+
+    // Validate user relationships
     let normalizedUserIds;
 
     if (payload.userIds !== undefined) {
@@ -635,7 +672,7 @@ export const updateRole = async (roleId, payload = {}, actorId,) => {
         validateUserIds(normalizedUserIds);
     }
 
-    // Validate permissions before changing anything
+    // Validate permission relationships
     let normalizedPermissionIds;
 
     if (payload.permissionIds !== undefined) {
@@ -644,40 +681,20 @@ export const updateRole = async (roleId, payload = {}, actorId,) => {
         validatePermissionIds(normalizedPermissionIds);
     }
 
-    // Prepare basic field updates
-    const updates = {};
-
-    if (payload.name !== undefined) {
-        updates.name = payload.name.trim();
-    }
-
-    if (payload.description !== undefined) {
-        updates.description = payload.description.trim();
-    }
-
-    if (payload.iconName !== undefined) {
-        updates.iconName = payload.iconName;
-    }
-
-    if (payload.isActive !== undefined) {
-        updates.isActive = payload.isActive;
-    }
-
-    // Check actual changes in basic fields
+    // Detect actual changes
     const hasFieldChanges = Object.entries(updates).some(
         ([key, value]) => role[key] !== value,
     );
 
-    // Check actual changes in users
     const hasUserChanges =
-        normalizedUserIds !== undefined && !areArraysEqual(role.userIds || [], normalizedUserIds,);
+        normalizedUserIds !== undefined &&
+        !areArraysEqual(role.userIds || [], normalizedUserIds,);
 
-    // Check actual changes in permissions
     const hasPermissionChanges =
         normalizedPermissionIds !== undefined &&
         !areArraysEqual(role.permissionIds || [], normalizedPermissionIds,);
 
-    // No actual changes: do not update audit fields
+    // No actual changes
     if (!hasFieldChanges && !hasUserChanges && !hasPermissionChanges) {
         return createResponse(
             role,
@@ -685,7 +702,6 @@ export const updateRole = async (roleId, payload = {}, actorId,) => {
         );
     }
 
-    // Validate actor only when an actual change exists
     const normalizedActorId = validateActorId(actorId);
 
     const now = new Date().toISOString();
@@ -693,17 +709,16 @@ export const updateRole = async (roleId, payload = {}, actorId,) => {
     // Update basic fields
     Object.assign(role, updates);
 
-    // Synchronize users
+    // Synchronize user relationships
     if (hasUserChanges) {
         syncRoleUsers(role, normalizedUserIds, normalizedActorId, now,);
     }
 
-    // Synchronize permissions
+    // Synchronize permission relationships
     if (hasPermissionChanges) {
         syncRolePermissions(role, normalizedPermissionIds, normalizedActorId, now,);
     }
 
-    // Update role audit fields
     updateAuditFields(role, normalizedActorId, now,);
 
     return createResponse(
@@ -712,7 +727,10 @@ export const updateRole = async (roleId, payload = {}, actorId,) => {
     );
 };
 
+// --------------------------------------------------
 // Delete Role
+// --------------------------------------------------
+
 export const deleteRole = async (roleId, actorId) => {
     const normalizedRoleId = validateId(roleId);
 
@@ -722,17 +740,16 @@ export const deleteRole = async (roleId, actorId) => {
         throw createRoleError('نقش موردنظر پیدا نشد.', 'ROLE_NOT_FOUND',);
     }
 
-    // Validate actor before changing anything
     const normalizedActorId = validateActorId(actorId);
 
     const now = new Date().toISOString();
 
     const role = mockRoles[roleIndex];
 
-    // Remove role from all users and update their audit fields
+    // Remove role from users
     syncRoleUsers(role, [], normalizedActorId, now,);
 
-    // Remove role from all permissions and update their audit fields
+    // Remove role from permissions
     syncRolePermissions(role, [], normalizedActorId, now,);
 
     // Remove role

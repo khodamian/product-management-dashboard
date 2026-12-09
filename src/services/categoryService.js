@@ -50,8 +50,7 @@ const getNextId = (items) => {
 };
 
 // جست‌وجوی دسته‌بندی بر اساس شناسه
-const findCategoryById = (categoryId) =>
-    mockCategories.find((category) => category.id === categoryId);
+const findCategoryById = (categoryId) => mockCategories.find((category) => category.id === categoryId);
 
 // اعتبارسنجی وجود دسته‌بندی
 const validateCategoryExists = (categoryId) => {
@@ -105,9 +104,7 @@ const validateCategoryName = (name, excludeCategoryId = null) => {
     const normalizedName = normalizeText(name);
 
     const duplicateCategory = mockCategories.find(
-        (category) =>
-            category.id !== excludeCategoryId &&
-            normalizeText(category.name) === normalizedName,
+        (category) => category.id !== excludeCategoryId && normalizeText(category.name) === normalizedName,
     );
 
     if (duplicateCategory) {
@@ -180,12 +177,7 @@ export const getCategories = async ({
 
         // فیلتر
         if (filterBy) {
-            const allowedOperators = [
-                'contains',
-                'equals',
-                'greaterThan',
-                'lessThan',
-            ];
+            const allowedOperators = ['contains', 'equals', 'greaterThan', 'lessThan',];
 
             if (!allowedOperators.includes(filterOperator)) {
                 throw createCategoryError('عملگر فیلتر معتبر نیست.', 'INVALID_FILTER_OPERATOR',);

@@ -1,4 +1,4 @@
-import { mockCategories } from '../../mock/categories';
+
 import {
     describe,
     it,
@@ -6,10 +6,9 @@ import {
     beforeEach,
 } from 'vitest';
 
+import { mockCategories } from '../../mock/categories';
 import { mockProducts } from '../../mock/products';
 import { mockProductImages } from '../../mock/productImages';
-// import { mockCategories } from '../../mock/categories';
-// import { mockUsers } from '../../mock/users';
 
 import {
     getProducts,
@@ -23,11 +22,11 @@ import {
     setPrimaryProductImage,
 } from '../../services/productService';
 
-// ذخیره نسخه اولیه داده‌ها
+// Store the initial mock data
 const initialProducts = structuredClone(mockProducts);
 const initialProductImages = structuredClone(mockProductImages);
 
-// بازگرداندن داده‌ها به وضعیت اولیه قبل از هر تست
+// Restore mock data before each test
 beforeEach(() => {
     mockProducts.splice(
         0,
@@ -42,7 +41,7 @@ beforeEach(() => {
     );
 });
 
-// اطلاعات معتبر برای ایجاد محصول
+// Valid product payload
 const validProductPayload = {
     name: 'Test Product',
     code: 'TEST-001',
@@ -153,6 +152,64 @@ describe('getProducts', () => {
                 getProducts({ search: 123 }),
             ).rejects.toMatchObject({
                 code: 'INVALID_SEARCH',
+            });
+        });
+
+        it('should return the primary image URL for each product', async () => {
+            const result = await getProducts({
+                pageSize: mockProducts.length,
+            });
+
+            expect(
+                result.data.every(
+                    (product) =>
+                        Object.prototype.hasOwnProperty.call(
+                            product,
+                            'primaryImage',
+                        ),
+                ),
+            ).toBe(true);
+
+            result.data.forEach((product) => {
+                const primaryImage = mockProductImages.find(
+                    (image) =>
+                        image.productId === product.id &&
+                        image.isPrimary === true,
+                );
+
+                expect(product.primaryImage).toBe(
+                    primaryImage?.imageUrl ?? null,
+                );
+            });
+        });
+
+        it('should return null when a product has no primary image', async () => {
+            const productId = mockProducts[0].id;
+
+            mockProductImages.forEach((image) => {
+                if (image.productId === productId) {
+                    image.isPrimary = false;
+                }
+            });
+
+            const result = await getProducts({
+                filterBy: 'id',
+                filterOperator: 'equals',
+                filterValue: productId,
+            });
+
+            expect(result.data).toHaveLength(1);
+            expect(result.data[0].primaryImage).toBeNull();
+        });
+
+        it('should not return the full images array in the products list', async () => {
+            const result = await getProducts({
+                pageSize: mockProducts.length,
+            });
+
+            result.data.forEach((product) => {
+                expect(product).not.toHaveProperty('images');
+                expect(product).toHaveProperty('primaryImage');
             });
         });
     });
@@ -625,7 +682,9 @@ describe('getProducts', () => {
             expect(result.data).toHaveLength(mockProducts.length);
             expect(
                 result.data.every(
-                    (item) => Date.parse(item.createdAt) < Date.parse(filterValue),
+                    (item) =>
+                        Date.parse(item.createdAt) <
+                        Date.parse(filterValue),
                 ),
             ).toBe(true);
         });
@@ -802,21 +861,45 @@ describe('getProducts', () => {
         });
     });
 });
+
 // ==================================================
 // Get Product By ID
 // ==================================================
 
 describe('getProductById', () => {
-    it('باید محصول را با شناسه دریافت کند', async () => {
+    it('should return the product with its images and primary image', async () => {
         const result = await getProductById(1);
 
         expect(result.success).toBe(true);
         expect(result.data.id).toBe(1);
         expect(result.data.name).toBe('MacBook Pro 14');
         expect(result.data.images).toHaveLength(2);
+
+        const primaryImage = mockProductImages.find(
+            (image) =>
+                image.productId === 1 &&
+                image.isPrimary === true,
+        );
+
+        expect(result.data.primaryImage).toBe(
+            primaryImage?.imageUrl ?? null,
+        );
     });
 
-    it('باید شناسه نامعتبر را رد کند', async () => {
+    it('should return null when the product has no primary image', async () => {
+        mockProductImages.forEach((image) => {
+            if (image.productId === 1) {
+                image.isPrimary = false;
+            }
+        });
+
+        const result = await getProductById(1);
+
+        expect(result.data.primaryImage).toBeNull();
+        expect(result.data.images).toHaveLength(2);
+    });
+
+    it('should reject an invalid product ID', async () => {
         await expect(
             getProductById(0),
         ).rejects.toMatchObject({
@@ -824,7 +907,7 @@ describe('getProductById', () => {
         });
     });
 
-    it('باید محصول ناموجود را رد کند', async () => {
+    it('should reject when the product does not exist', async () => {
         await expect(
             getProductById(999999),
         ).rejects.toMatchObject({
@@ -838,7 +921,7 @@ describe('getProductById', () => {
 // ==================================================
 
 describe('getProductsByCategoryId', () => {
-    it('باید محصولات دسته‌بندی مشخص را دریافت کند', async () => {
+    it('should return products belonging to the specified category', async () => {
         const result = await getProductsByCategoryId(1);
 
         expect(result.success).toBe(true);
@@ -851,7 +934,7 @@ describe('getProductsByCategoryId', () => {
         ).toBe(true);
     });
 
-    it('باید گزینه‌های جست‌وجو و صفحه‌بندی را اعمال کند', async () => {
+    it('should apply search and pagination options', async () => {
         const result = await getProductsByCategoryId(1, {
             search: 'MacBook',
             page: 1,
@@ -862,7 +945,7 @@ describe('getProductsByCategoryId', () => {
         expect(result.data[0].name).toBe('MacBook Pro 14');
     });
 
-    it('باید categoryId ارسالی در options را نادیده بگیرد', async () => {
+    it('should ignore categoryId provided in options', async () => {
         const result = await getProductsByCategoryId(1, {
             categoryId: 2,
         });
@@ -874,7 +957,7 @@ describe('getProductsByCategoryId', () => {
         ).toBe(true);
     });
 
-    it('باید دسته‌بندی نامعتبر را رد کند', async () => {
+    it('should reject an invalid category ID', async () => {
         await expect(
             getProductsByCategoryId(0),
         ).rejects.toMatchObject({
@@ -888,7 +971,7 @@ describe('getProductsByCategoryId', () => {
 // ==================================================
 
 describe('createProduct', () => {
-    it('باید محصول جدید را با موفقیت ایجاد کند', async () => {
+    it('should create a new product successfully', async () => {
         const result = await createProduct(
             validProductPayload,
             validActorId,
@@ -897,6 +980,7 @@ describe('createProduct', () => {
         expect(result.success).toBe(true);
         expect(result.data.name).toBe('Test Product');
         expect(result.data.code).toBe('TEST-001');
+
         expect(mockProducts).toContainEqual(
             expect.objectContaining({
                 id: result.data.id,
@@ -905,7 +989,20 @@ describe('createProduct', () => {
         );
     });
 
-    it('باید شناسه محصول را به‌صورت خودکار تولید کند', async () => {
+    it('should return the created product with images and primaryImage', async () => {
+        const result = await createProduct(
+            validProductPayload,
+            validActorId,
+        );
+
+        expect(result.success).toBe(true);
+        expect(result.data).toHaveProperty('images');
+        expect(result.data.images).toEqual([]);
+        expect(result.data).toHaveProperty('primaryImage');
+        expect(result.data.primaryImage).toBeNull();
+    });
+
+    it('should generate the product ID automatically', async () => {
         const expectedId =
             Math.max(
                 ...mockProducts.map((product) => product.id),
@@ -919,7 +1016,7 @@ describe('createProduct', () => {
         expect(result.data.id).toBe(expectedId);
     });
 
-    it('باید چهار فیلد Audit را هنگام ایجاد تنظیم کند', async () => {
+    it('should set all four audit fields when creating a product', async () => {
         const result = await createProduct(
             validProductPayload,
             validActorId,
@@ -927,14 +1024,11 @@ describe('createProduct', () => {
 
         expect(result.data.createdBy).toBe(validActorId);
         expect(result.data.updatedBy).toBe(validActorId);
-
         expect(result.data.createdAt).toBeTruthy();
-        expect(result.data.updatedAt).toBe(
-            result.data.createdAt,
-        );
+        expect(result.data.updatedAt).toBe(result.data.createdAt);
     });
 
-    it('باید توضیحات خالی را در صورت ارسال‌نشدن تنظیم کند', async () => {
+    it('should set an empty description when description is omitted', async () => {
         const payload = {
             ...validProductPayload,
         };
@@ -949,7 +1043,7 @@ describe('createProduct', () => {
         expect(result.data.description).toBe('');
     });
 
-    it('باید نام خالی را رد کند', async () => {
+    it('should reject an empty product name', async () => {
         await expect(
             createProduct(
                 { ...validProductPayload, name: '   ' },
@@ -960,7 +1054,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید کد خالی را رد کند', async () => {
+    it('should reject an empty product code', async () => {
         await expect(
             createProduct(
                 { ...validProductPayload, code: '' },
@@ -971,7 +1065,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید نام تکراری را رد کند', async () => {
+    it('should reject a duplicate product name', async () => {
         await expect(
             createProduct(
                 {
@@ -985,7 +1079,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید نام تکراری با حروف بزرگ و کوچک متفاوت را رد کند', async () => {
+    it('should reject a duplicate name with different letter casing', async () => {
         await expect(
             createProduct(
                 {
@@ -999,7 +1093,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید کد تکراری را رد کند', async () => {
+    it('should reject a duplicate product code', async () => {
         await expect(
             createProduct(
                 {
@@ -1013,7 +1107,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید دسته‌بندی ناموجود را رد کند', async () => {
+    it('should reject a non-existing category', async () => {
         await expect(
             createProduct(
                 {
@@ -1027,7 +1121,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید قیمت نامعتبر را رد کند', async () => {
+    it('should reject an invalid price', async () => {
         await expect(
             createProduct(
                 {
@@ -1041,7 +1135,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید موجودی منفی را رد کند', async () => {
+    it('should reject a negative stock quantity', async () => {
         await expect(
             createProduct(
                 {
@@ -1055,7 +1149,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('باید actorId نامعتبر را رد کند', async () => {
+    it('should reject an invalid actor ID', async () => {
         await expect(
             createProduct(
                 validProductPayload,
@@ -1066,7 +1160,7 @@ describe('createProduct', () => {
         });
     });
 
-    it('نباید در صورت خطا محصول جدیدی ایجاد کند', async () => {
+    it('should not create a product when validation fails', async () => {
         const productsBefore = structuredClone(mockProducts);
 
         await expect(
@@ -1088,7 +1182,7 @@ describe('createProduct', () => {
 // ==================================================
 
 describe('updateProduct', () => {
-    it('باید اطلاعات محصول را ویرایش کند', async () => {
+    it('should update product information', async () => {
         const result = await updateProduct(
             1,
             { name: 'Updated MacBook' },
@@ -1099,10 +1193,31 @@ describe('updateProduct', () => {
         expect(result.data.name).toBe('Updated MacBook');
     });
 
-    it('باید فقط فیلدهای ارسال‌شده را تغییر دهد', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
+    it('should return the updated product with images and primaryImage', async () => {
+        const result = await updateProduct(
+            1,
+            { name: 'Updated MacBook' },
+            validActorId,
         );
+
+        expect(result.success).toBe(true);
+        expect(result.data.name).toBe('Updated MacBook');
+        expect(result.data).toHaveProperty('images');
+        expect(result.data).toHaveProperty('primaryImage');
+
+        const primaryImage = mockProductImages.find(
+            (image) =>
+                image.productId === 1 &&
+                image.isPrimary === true,
+        );
+
+        expect(result.data.primaryImage).toBe(
+            primaryImage?.imageUrl ?? null,
+        );
+    });
+
+    it('should update only the provided fields', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         const result = await updateProduct(
             1,
@@ -1118,10 +1233,8 @@ describe('updateProduct', () => {
         );
     });
 
-    it('باید createdAt و createdBy را هنگام ویرایش حفظ کند', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should preserve createdAt and createdBy when updating', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         const result = await updateProduct(
             1,
@@ -1129,16 +1242,11 @@ describe('updateProduct', () => {
             validActorId,
         );
 
-        expect(result.data.createdAt).toBe(
-            originalProduct.createdAt,
-        );
-
-        expect(result.data.createdBy).toBe(
-            originalProduct.createdBy,
-        );
+        expect(result.data.createdAt).toBe(originalProduct.createdAt);
+        expect(result.data.createdBy).toBe(originalProduct.createdBy);
     });
 
-    it('باید updatedBy را پس از ویرایش واقعی تغییر دهد', async () => {
+    it('should update updatedBy after an actual update', async () => {
         const result = await updateProduct(
             1,
             { price: 200000000 },
@@ -1148,7 +1256,7 @@ describe('updateProduct', () => {
         expect(result.data.updatedBy).toBe(2);
     });
 
-    it('باید updatedAt را پس از ویرایش واقعی به‌روزرسانی کند', async () => {
+    it('should update updatedAt after an actual update', async () => {
         const originalUpdatedAt = mockProducts[0].updatedAt;
 
         const result = await updateProduct(
@@ -1157,21 +1265,15 @@ describe('updateProduct', () => {
             validActorId,
         );
 
-        expect(result.data.updatedAt).not.toBe(
-            originalUpdatedAt,
-        );
+        expect(result.data.updatedAt).not.toBe(originalUpdatedAt);
 
         expect(
-            Number.isNaN(
-                Date.parse(result.data.updatedAt),
-            ),
+            Number.isNaN(Date.parse(result.data.updatedAt)),
         ).toBe(false);
     });
 
-    it('نباید Audit را در صورت نبود تغییر واقعی به‌روزرسانی کند', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not update audit fields when no actual change occurs', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         const result = await updateProduct(
             1,
@@ -1180,20 +1282,12 @@ describe('updateProduct', () => {
 
         expect(result.success).toBe(true);
         expect(result.data.name).toBe(originalProduct.name);
-
-        expect(result.data.updatedAt).toBe(
-            originalProduct.updatedAt,
-        );
-
-        expect(result.data.updatedBy).toBe(
-            originalProduct.updatedBy,
-        );
+        expect(result.data.updatedAt).toBe(originalProduct.updatedAt);
+        expect(result.data.updatedBy).toBe(originalProduct.updatedBy);
     });
 
-    it('نباید برای ویرایش بدون تغییر واقعی actorId را اعتبارسنجی کند', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not validate actorId when no actual change occurs', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         const result = await updateProduct(
             1,
@@ -1202,12 +1296,10 @@ describe('updateProduct', () => {
         );
 
         expect(result.success).toBe(true);
-        expect(result.data.updatedBy).toBe(
-            originalProduct.updatedBy,
-        );
+        expect(result.data.updatedBy).toBe(originalProduct.updatedBy);
     });
 
-    it('باید نام تکراری محصول دیگر را رد کند', async () => {
+    it('should reject a duplicate name belonging to another product', async () => {
         await expect(
             updateProduct(
                 1,
@@ -1219,7 +1311,7 @@ describe('updateProduct', () => {
         });
     });
 
-    it('باید کد تکراری محصول دیگر را رد کند', async () => {
+    it('should reject a duplicate code belonging to another product', async () => {
         await expect(
             updateProduct(
                 1,
@@ -1231,7 +1323,7 @@ describe('updateProduct', () => {
         });
     });
 
-    it('باید payload نامعتبر را رد کند', async () => {
+    it('should reject an invalid payload', async () => {
         await expect(
             updateProduct(1, null, validActorId),
         ).rejects.toMatchObject({
@@ -1239,7 +1331,7 @@ describe('updateProduct', () => {
         });
     });
 
-    it('باید شناسه نامعتبر را رد کند', async () => {
+    it('should reject an invalid product ID', async () => {
         await expect(
             updateProduct(0, { price: 1000 }, validActorId),
         ).rejects.toMatchObject({
@@ -1247,7 +1339,7 @@ describe('updateProduct', () => {
         });
     });
 
-    it('باید محصول ناموجود را رد کند', async () => {
+    it('should reject when the product does not exist', async () => {
         await expect(
             updateProduct(
                 999999,
@@ -1259,10 +1351,8 @@ describe('updateProduct', () => {
         });
     });
 
-    it('نباید در صورت نامعتبر بودن actorId اطلاعات محصول را تغییر دهد', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not update product information when actorId is invalid', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         await expect(
             updateProduct(
@@ -1277,10 +1367,8 @@ describe('updateProduct', () => {
         expect(mockProducts[0]).toEqual(originalProduct);
     });
 
-    it('نباید در صورت خطای اعتبارسنجی اطلاعات محصول را تغییر دهد', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not update product information when validation fails', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         await expect(
             updateProduct(
@@ -1304,7 +1392,7 @@ describe('updateProduct', () => {
 // ==================================================
 
 describe('deleteProduct', () => {
-    it('باید محصول را حذف کند', async () => {
+    it('should delete the product', async () => {
         const result = await deleteProduct(1);
 
         expect(result.success).toBe(true);
@@ -1316,7 +1404,7 @@ describe('deleteProduct', () => {
         ).toBe(false);
     });
 
-    it('باید تمام تصاویر مرتبط با محصول را حذف کند', async () => {
+    it('should delete all images associated with the product', async () => {
         await deleteProduct(1);
 
         expect(
@@ -1326,14 +1414,14 @@ describe('deleteProduct', () => {
         ).toBe(false);
     });
 
-    it('باید اطلاعات محصول حذف‌شده را برگرداند', async () => {
+    it('should return the deleted product information', async () => {
         const result = await deleteProduct(1);
 
         expect(result.data.id).toBe(1);
         expect(result.data.name).toBe('MacBook Pro 14');
     });
 
-    it('باید شناسه نامعتبر را رد کند', async () => {
+    it('should reject an invalid product ID', async () => {
         await expect(
             deleteProduct(0),
         ).rejects.toMatchObject({
@@ -1341,7 +1429,7 @@ describe('deleteProduct', () => {
         });
     });
 
-    it('باید محصول ناموجود را رد کند', async () => {
+    it('should reject when the product does not exist', async () => {
         await expect(
             deleteProduct(999999),
         ).rejects.toMatchObject({
@@ -1355,7 +1443,7 @@ describe('deleteProduct', () => {
 // ==================================================
 
 describe('addProductImage', () => {
-    it('باید تصویر جدید را به محصول اضافه کند', async () => {
+    it('should add a new image to the product', async () => {
         const result = await addProductImage(
             1,
             {
@@ -1366,13 +1454,12 @@ describe('addProductImage', () => {
 
         expect(result.success).toBe(true);
         expect(result.data.productId).toBe(1);
-
         expect(result.data.imageUrl).toBe(
             '/images/products/test-image.jpg',
         );
     });
 
-    it('باید شناسه تصویر را به‌صورت خودکار تولید کند', async () => {
+    it('should generate the image ID automatically', async () => {
         const expectedId =
             Math.max(
                 ...mockProductImages.map((image) => image.id),
@@ -1389,7 +1476,7 @@ describe('addProductImage', () => {
         expect(result.data.id).toBe(expectedId);
     });
 
-    it('باید تصویر جدید را در صورت اولین تصویر بودن، اصلی کند', async () => {
+    it('should set the first image as primary', async () => {
         const productResult = await createProduct(
             {
                 ...validProductPayload,
@@ -1410,7 +1497,7 @@ describe('addProductImage', () => {
         expect(result.data.isPrimary).toBe(true);
     });
 
-    it('باید تصاویر بعدی را غیر اصلی ثبت کند', async () => {
+    it('should add subsequent images as non-primary', async () => {
         const result = await addProductImage(
             1,
             {
@@ -1422,10 +1509,8 @@ describe('addProductImage', () => {
         expect(result.data.isPrimary).toBe(false);
     });
 
-    it('نباید تصویر تکراری را ثبت کند', async () => {
-        const originalImages = structuredClone(
-            mockProductImages,
-        );
+    it('should reject a duplicate image', async () => {
+        const originalImages = structuredClone(mockProductImages);
 
         await expect(
             addProductImage(
@@ -1442,7 +1527,7 @@ describe('addProductImage', () => {
         expect(mockProductImages).toEqual(originalImages);
     });
 
-    it('نباید بیش از پنج تصویر برای محصول ثبت کند', async () => {
+    it('should reject more than five images for a product', async () => {
         await addProductImage(
             1,
             { imageUrl: '/images/products/third.jpg' },
@@ -1472,7 +1557,7 @@ describe('addProductImage', () => {
         });
     });
 
-    it('باید آدرس تصویر خالی را رد کند', async () => {
+    it('should reject an empty image URL', async () => {
         await expect(
             addProductImage(
                 1,
@@ -1484,7 +1569,7 @@ describe('addProductImage', () => {
         });
     });
 
-    it('باید payload نامعتبر تصویر را رد کند', async () => {
+    it('should reject an invalid image payload', async () => {
         await expect(
             addProductImage(
                 1,
@@ -1496,7 +1581,7 @@ describe('addProductImage', () => {
         });
     });
 
-    it('باید محصول ناموجود را رد کند', async () => {
+    it('should reject when the product does not exist', async () => {
         await expect(
             addProductImage(
                 999999,
@@ -1510,14 +1595,9 @@ describe('addProductImage', () => {
         });
     });
 
-    it('باید actorId نامعتبر را رد کند', async () => {
-        const originalImages = structuredClone(
-            mockProductImages,
-        );
-
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should reject an invalid actor ID', async () => {
+        const originalImages = structuredClone(mockProductImages);
+        const originalProduct = structuredClone(mockProducts[0]);
 
         await expect(
             addProductImage(
@@ -1535,7 +1615,7 @@ describe('addProductImage', () => {
         expect(mockProducts[0]).toEqual(originalProduct);
     });
 
-    it('باید Audit محصول را پس از افزودن تصویر به‌روزرسانی کند', async () => {
+    it('should update product audit fields after adding an image', async () => {
         await addProductImage(
             1,
             {
@@ -1556,7 +1636,7 @@ describe('addProductImage', () => {
 // ==================================================
 
 describe('deleteProductImage', () => {
-    it('باید تصویر را حذف کند', async () => {
+    it('should delete the image', async () => {
         const result = await deleteProductImage(
             2,
             validActorId,
@@ -1571,7 +1651,7 @@ describe('deleteProductImage', () => {
         ).toBe(false);
     });
 
-    it('باید اطلاعات تصویر حذف‌شده را برگرداند', async () => {
+    it('should return the deleted image information', async () => {
         const result = await deleteProductImage(
             2,
             validActorId,
@@ -1581,7 +1661,7 @@ describe('deleteProductImage', () => {
         expect(result.data.productId).toBe(1);
     });
 
-    it('باید پس از حذف تصویر اصلی، اولین تصویر باقی‌مانده را اصلی کند', async () => {
+    it('should promote the first remaining image after deleting the primary image', async () => {
         await deleteProductImage(1, validActorId);
 
         const remainingImages = mockProductImages.filter(
@@ -1593,7 +1673,7 @@ describe('deleteProductImage', () => {
         expect(remainingImages[0].isPrimary).toBe(true);
     });
 
-    it('باید پس از حذف تصویر غیر اصلی، تصویر اصلی را حفظ کند', async () => {
+    it('should preserve the primary image after deleting a non-primary image', async () => {
         await deleteProductImage(2, validActorId);
 
         const remainingImages = mockProductImages.filter(
@@ -1607,7 +1687,7 @@ describe('deleteProductImage', () => {
         ).toBe(1);
     });
 
-    it('باید Audit محصول را پس از حذف تصویر به‌روزرسانی کند', async () => {
+    it('should update product audit fields after deleting an image', async () => {
         await deleteProductImage(2, 2);
 
         expect(mockProducts[0].updatedBy).toBe(2);
@@ -1616,7 +1696,7 @@ describe('deleteProductImage', () => {
         );
     });
 
-    it('باید شناسه نامعتبر تصویر را رد کند', async () => {
+    it('should reject an invalid image ID', async () => {
         await expect(
             deleteProductImage(0, validActorId),
         ).rejects.toMatchObject({
@@ -1624,7 +1704,7 @@ describe('deleteProductImage', () => {
         });
     });
 
-    it('باید تصویر ناموجود را رد کند', async () => {
+    it('should reject when the image does not exist', async () => {
         await expect(
             deleteProductImage(999999, validActorId),
         ).rejects.toMatchObject({
@@ -1632,14 +1712,9 @@ describe('deleteProductImage', () => {
         });
     });
 
-    it('نباید در صورت actorId نامعتبر تصویر را حذف کند', async () => {
-        const originalImages = structuredClone(
-            mockProductImages,
-        );
-
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not delete the image when actorId is invalid', async () => {
+        const originalImages = structuredClone(mockProductImages);
+        const originalProduct = structuredClone(mockProducts[0]);
 
         await expect(
             deleteProductImage(2, 999999),
@@ -1657,7 +1732,7 @@ describe('deleteProductImage', () => {
 // ==================================================
 
 describe('setPrimaryProductImage', () => {
-    it('باید تصویر انتخاب‌شده را تصویر اصلی کند', async () => {
+    it('should set the selected image as primary', async () => {
         const result = await setPrimaryProductImage(
             2,
             validActorId,
@@ -1676,7 +1751,7 @@ describe('setPrimaryProductImage', () => {
         ).toBe(true);
     });
 
-    it('باید تصویر اصلی قبلی را غیر اصلی کند', async () => {
+    it('should unset the previous primary image', async () => {
         await setPrimaryProductImage(2, validActorId);
 
         const productImages = mockProductImages.filter(
@@ -1690,7 +1765,7 @@ describe('setPrimaryProductImage', () => {
         ).toBe(false);
     });
 
-    it('باید فقط تصویر اصلی محصول مربوطه را تغییر دهد', async () => {
+    it('should only change the primary image of the relevant product', async () => {
         const productTwoImages = mockProductImages
             .filter((image) => image.productId === 2)
             .map((image) => structuredClone(image));
@@ -1704,10 +1779,8 @@ describe('setPrimaryProductImage', () => {
         ).toEqual(productTwoImages);
     });
 
-    it('نباید Audit را در صورت انتخاب مجدد تصویر اصلی تغییر دهد', async () => {
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should not update audit fields when the selected image is already primary', async () => {
+        const originalProduct = structuredClone(mockProducts[0]);
 
         const result = await setPrimaryProductImage(
             1,
@@ -1718,7 +1791,7 @@ describe('setPrimaryProductImage', () => {
         expect(mockProducts[0]).toEqual(originalProduct);
     });
 
-    it('باید Audit محصول را پس از تغییر تصویر اصلی به‌روزرسانی کند', async () => {
+    it('should update product audit fields after changing the primary image', async () => {
         await setPrimaryProductImage(2, 2);
 
         expect(mockProducts[0].updatedBy).toBe(2);
@@ -1727,7 +1800,7 @@ describe('setPrimaryProductImage', () => {
         );
     });
 
-    it('باید شناسه نامعتبر تصویر را رد کند', async () => {
+    it('should reject an invalid image ID', async () => {
         await expect(
             setPrimaryProductImage(0, validActorId),
         ).rejects.toMatchObject({
@@ -1735,7 +1808,7 @@ describe('setPrimaryProductImage', () => {
         });
     });
 
-    it('باید تصویر ناموجود را رد کند', async () => {
+    it('should reject when the image does not exist', async () => {
         await expect(
             setPrimaryProductImage(999999, validActorId),
         ).rejects.toMatchObject({
@@ -1743,14 +1816,9 @@ describe('setPrimaryProductImage', () => {
         });
     });
 
-    it('باید actorId نامعتبر را در تغییر واقعی رد کند', async () => {
-        const originalImages = structuredClone(
-            mockProductImages,
-        );
-
-        const originalProduct = structuredClone(
-            mockProducts[0],
-        );
+    it('should reject an invalid actor ID when the primary image changes', async () => {
+        const originalImages = structuredClone(mockProductImages);
+        const originalProduct = structuredClone(mockProducts[0]);
 
         await expect(
             setPrimaryProductImage(2, 999999),

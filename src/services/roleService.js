@@ -48,10 +48,7 @@ const validateId = (id, entity = 'ROLE') => {
         !Number.isInteger(Number(id)) ||
         Number(id) <= 0
     ) {
-        throw createRoleError(
-            'شناسه معتبر نیست.',
-            `INVALID_${entity}_ID`,
-        );
+        throw createRoleError('شناسه معتبر نیست.', `INVALID_${entity}_ID`,);
     }
 
     return Number(id);
@@ -150,16 +147,11 @@ const validateRoleName = (name, excludedRoleId = null) => {
     const normalizedName = normalizeSearchText(name);
 
     const duplicateRole = mockRoles.some(
-        (role) =>
-            role.id !== excludedRoleId &&
-            normalizeSearchText(role.name) === normalizedName,
+        (role) => role.id !== excludedRoleId && normalizeSearchText(role.name) === normalizedName,
     );
 
     if (duplicateRole) {
-        throw createRoleError(
-            'نقشی با این نام از قبل وجود دارد.',
-            'DUPLICATE_ROLE_NAME',
-        );
+        throw createRoleError('نقشی با این نام از قبل وجود دارد.', 'DUPLICATE_ROLE_NAME',);
     }
 
     return normalizeText(name);
@@ -189,18 +181,28 @@ const validateRoleStatus = (isActive) => {
     return isActive;
 };
 
-const validateUserIds = (userIds) => {
-    userIds.forEach((userId) => {
-        const user = validateUserExists(userId);
+// Validate User IDs
+const validateUserIds = (userIds, existingUserIds = []) => {
+    const existingIds = new Set(existingUserIds);
 
-        if (user.isActive !== true) {
+    userIds.forEach((userId) => {
+        const user = mockUsers.find((item) => item.id === userId);
+
+        if (!user) {
+            throw createRoleError(`کاربر با شناسه ${userId} وجود ندارد.`, 'USER_NOT_FOUND');
+        }
+
+        const isExistingAssignment = existingIds.has(userId);
+
+        if (user.isActive !== true && !isExistingAssignment) {
             throw createRoleError(
-                'فقط کاربران فعال می‌توانند به نقش اختصاص داده شوند.',
-                'INACTIVE_USER',
+                `امکان اختصاص نقش به کاربر غیرفعال با شناسه ${userId} وجود ندارد.`,
+                'INACTIVE_USER_ROLE_ASSIGNMENT'
             );
         }
     });
 };
+
 
 const validatePermissionIds = (permissionIds) => {
     permissionIds.forEach((permissionId) => {
@@ -245,6 +247,7 @@ const syncRoleUsers = (role, newUserIds, actorId, now) => {
 
     role.userIds = normalizedUserIds;
 };
+
 
 const syncRolePermissions = (role, newPermissionIds, actorId, now) => {
     const normalizedPermissionIds = [...newPermissionIds];
@@ -435,10 +438,7 @@ export const getRoles = async ({
                 ['createdAt', 'updatedAt'].includes(filterBy) &&
                 !['equals', 'greaterThan', 'lessThan'].includes(filterOperator)
             ) {
-                throw createRoleError(
-                    'عملگر انتخاب‌شده برای تاریخ معتبر نیست.',
-                    'INVALID_FILTER_OPERATOR',
-                );
+                throw createRoleError('عملگر انتخاب‌شده برای تاریخ معتبر نیست.', 'INVALID_FILTER_OPERATOR',);
             }
 
             if (
@@ -546,9 +546,7 @@ export const getRolesByUserId = async (userId) => {
 
     validateUserExists(normalizedUserId);
 
-    const roles = mockRoles.filter(
-        (role) => (role.userIds || []).includes(normalizedUserId),
-    );
+    const roles = mockRoles.filter((role) => (role.userIds || []).includes(normalizedUserId),);
 
     return createResponse(
         roles,
@@ -669,7 +667,7 @@ export const updateRole = async (roleId, payload = {}, actorId) => {
     if (payload.userIds !== undefined) {
         normalizedUserIds = normalizeIds(payload.userIds, 'USER',);
 
-        validateUserIds(normalizedUserIds);
+        validateUserIds(normalizedUserIds, role.userIds || []);
     }
 
     // Validate permission relationships

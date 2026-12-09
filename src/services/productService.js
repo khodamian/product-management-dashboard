@@ -5,7 +5,7 @@ import { mockCategories } from '../mock/categories';
 import { mockUsers } from '../mock/users';
 import { compareValues } from '../utils/filtering/compareValues';
 
-// ایجاد پاسخ استاندارد سرویس
+// Create a standardized service response
 const createResponse = (data, message = '', meta = null) => ({
     success: true,
     data,
@@ -13,7 +13,7 @@ const createResponse = (data, message = '', meta = null) => ({
     meta,
 });
 
-// ایجاد خطای استاندارد سرویس
+// Create a standardized product error
 const createProductError = (message, code, cause = null) => {
     const error = new Error(message, cause ? { cause } : undefined);
     error.code = code;
@@ -21,10 +21,10 @@ const createProductError = (message, code, cause = null) => {
     return error;
 };
 
-// نرمال‌سازی متن
+// Normalize text values
 const normalizeText = (value) => value.trim().toLowerCase();
 
-// اعتبارسنجی شناسه
+// Validate and normalize an entity ID
 const validateId = (id, entity = 'PRODUCT') => {
     const normalizedId = Number(id);
 
@@ -35,13 +35,16 @@ const validateId = (id, entity = 'PRODUCT') => {
         !Number.isInteger(normalizedId) ||
         normalizedId <= 0
     ) {
-        throw createProductError('شناسه واردشده معتبر نیست.', `INVALID_${entity}_ID`,);
+        throw createProductError(
+            'شناسه واردشده معتبر نیست.',
+            `INVALID_${entity}_ID`,
+        );
     }
 
     return normalizedId;
 };
 
-// دریافت شناسه بعدی
+// Generate the next available ID
 const getNextId = (items) => {
     if (items.length === 0) {
         return 1;
@@ -50,32 +53,44 @@ const getNextId = (items) => {
     return Math.max(...items.map((item) => item.id)) + 1;
 };
 
-// اعتبارسنجی ساختار اطلاعات ارسالی
+// Validate the structure of an input payload
 const validatePayload = (payload, message, code) => {
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
         throw createProductError(message, code);
     }
 };
 
-// جست‌وجوی محصول بر اساس شناسه
-const findProductById = (productId) =>
-    mockProducts.find((product) => product.id === productId);
+// Find a product by ID
+const findProductById = (productId) => mockProducts.find((product) => product.id === productId);
 
-// جست‌وجوی تصویر بر اساس شناسه
-const findProductImageById = (imageId) =>
-    mockProductImages.find((image) => image.id === imageId);
+// Find a product image by ID
+const findProductImageById = (imageId) => mockProductImages.find((image) => image.id === imageId);
 
-// دریافت تصاویر یک محصول
-const getProductImages = (productId) =>
-    mockProductImages.filter((image) => image.productId === productId,);
+// Get all images belonging to a product
+const getProductImages = (productId) => mockProductImages.filter((image) => image.productId === productId);
 
-// افزودن تصاویر به اطلاعات محصول
-const getProductWithImages = (product) => ({
+// Get the primary image URL of a product
+const getPrimaryProductImage = (productId) => {
+    const primaryImage = mockProductImages.find(
+        (image) => image.productId === productId && image.isPrimary === true,
+    );
+
+    return primaryImage?.imageUrl ?? null;
+};
+
+// Add the primary image URL to product data
+const getProductWithPrimaryImage = (product) => ({
     ...product,
+    primaryImage: getPrimaryProductImage(product.id),
+});
+
+// Add all images and the primary image URL to product data
+const getProductWithImages = (product) => ({
+    ...getProductWithPrimaryImage(product),
     images: getProductImages(product.id),
 });
 
-// اعتبارسنجی وجود محصول
+// Validate that a product exists
 const validateProductExists = (productId) => {
     const product = findProductById(productId);
 
@@ -86,7 +101,7 @@ const validateProductExists = (productId) => {
     return product;
 };
 
-// اعتبارسنجی کاربر انجام‌دهنده عملیات
+// Validate the user performing the operation
 const validateActorId = (actorId) => {
     const normalizedActorId = validateId(actorId, 'USER');
 
@@ -99,19 +114,17 @@ const validateActorId = (actorId) => {
     return normalizedActorId;
 };
 
-// به‌روزرسانی اطلاعات Audit محصول
+// Update product audit information
 const updateProductAudit = (product, actorId) => {
     product.updatedBy = actorId;
     product.updatedAt = new Date().toISOString();
 };
 
-// اعتبارسنجی دسته‌بندی
+// Validate a category ID
 const validateCategoryId = (categoryId) => {
-    const normalizedCategoryId = validateId(categoryId, 'CATEGORY',);
+    const normalizedCategoryId = validateId(categoryId, 'CATEGORY');
 
-    const categoryExists = mockCategories.some(
-        (category) => category.id === normalizedCategoryId,
-    );
+    const categoryExists = mockCategories.some((category) => category.id === normalizedCategoryId,);
 
     if (!categoryExists) {
         throw createProductError('دسته‌بندی انتخاب‌شده وجود ندارد.', 'CATEGORY_NOT_FOUND',);
@@ -120,8 +133,8 @@ const validateCategoryId = (categoryId) => {
     return normalizedCategoryId;
 };
 
-// اعتبارسنجی نام محصول
-const validateProductName = (name, excludedProductId = null,) => {
+// Validate a product name and prevent duplicates
+const validateProductName = (name, excludedProductId = null) => {
     if (typeof name !== 'string' || !name.trim()) {
         throw createProductError('نام محصول الزامی است.', 'INVALID_PRODUCT_NAME',);
     }
@@ -141,8 +154,8 @@ const validateProductName = (name, excludedProductId = null,) => {
     return name.trim();
 };
 
-// اعتبارسنجی کد محصول
-const validateProductCode = (code, excludedProductId = null,) => {
+// Validate a product code and prevent duplicates
+const validateProductCode = (code, excludedProductId = null) => {
     if (typeof code !== 'string' || !code.trim()) {
         throw createProductError('کد محصول الزامی است.', 'INVALID_PRODUCT_CODE',);
     }
@@ -150,9 +163,7 @@ const validateProductCode = (code, excludedProductId = null,) => {
     const normalizedCode = normalizeText(code);
 
     const duplicateProduct = mockProducts.find(
-        (product) =>
-            product.id !== excludedProductId &&
-            normalizeText(product.code) === normalizedCode,
+        (product) => product.id !== excludedProductId && normalizeText(product.code) === normalizedCode,
     );
 
     if (duplicateProduct) {
@@ -162,16 +173,19 @@ const validateProductCode = (code, excludedProductId = null,) => {
     return code.trim();
 };
 
-// اعتبارسنجی توضیحات محصول
+// Validate a product description
 const validateProductDescription = (description) => {
     if (typeof description !== 'string') {
-        throw createProductError('توضیحات محصول باید یک متن معتبر باشد.', 'INVALID_PRODUCT_DESCRIPTION',);
+        throw createProductError(
+            'توضیحات محصول باید یک متن معتبر باشد.',
+            'INVALID_PRODUCT_DESCRIPTION',
+        );
     }
 
     return description.trim();
 };
 
-// اعتبارسنجی قیمت محصول
+// Validate a product price
 const validateProductPrice = (price) => {
     const normalizedPrice = Number(price);
 
@@ -185,7 +199,7 @@ const validateProductPrice = (price) => {
     return normalizedPrice;
 };
 
-// اعتبارسنجی موجودی محصول
+// Validate product stock quantity
 const validateStockQuantity = (stockQuantity) => {
     const normalizedStockQuantity = Number(stockQuantity);
 
@@ -199,16 +213,16 @@ const validateStockQuantity = (stockQuantity) => {
     return normalizedStockQuantity;
 };
 
-// اعتبارسنجی آدرس تصویر
+// Validate a product image URL
 const validateImageUrl = (imageUrl) => {
     if (typeof imageUrl !== 'string' || !imageUrl.trim()) {
         throw createProductError('تصویر محصول معتبر نیست.', 'INVALID_PRODUCT_IMAGE_URL',);
     }
 
-    return imageUrl;
+    return imageUrl.trim();
 };
 
-// تغییر وضعیت تصویر اصلی
+// Set the primary image for a product
 const setPrimaryImage = (imageId, productId) => {
     mockProductImages.forEach((image) => {
         if (image.productId === productId) {
@@ -217,7 +231,7 @@ const setPrimaryImage = (imageId, productId) => {
     });
 };
 
-// انتخاب اولین تصویر به‌عنوان تصویر اصلی
+// Promote the first remaining image to primary
 const promoteFirstImage = (productId) => {
     const images = getProductImages(productId);
 
@@ -228,7 +242,7 @@ const promoteFirstImage = (productId) => {
     setPrimaryImage(images[0].id, productId);
 };
 
-// دریافت فهرست محصولات
+// Get the products list
 export const getProducts = async ({
     search = '',
     filterBy = '',
@@ -240,12 +254,12 @@ export const getProducts = async ({
     sortOrder = 'desc',
 } = {}) => {
     try {
-        // اعتبارسنجی عبارت جست‌وجو
+        // Validate the search value
         if (typeof search !== 'string') {
             throw createProductError('عبارت جست‌وجو باید رشته باشد.', 'INVALID_SEARCH',);
         }
 
-        // اعتبارسنجی فیلد فیلتر
+        // Validate the filter field
         const allowedFilterFields = [
             'id',
             'name',
@@ -259,33 +273,28 @@ export const getProducts = async ({
             'updatedAt',
         ];
 
-        if (typeof filterBy !== 'string' || (filterBy && !allowedFilterFields.includes(filterBy))) {
-            throw createProductError(
-                'فیلد انتخاب‌شده برای فیلتر معتبر نیست.',
-                'INVALID_FILTER_FIELD',
-            );
+        if (
+            typeof filterBy !== 'string' ||
+            (filterBy && !allowedFilterFields.includes(filterBy))
+        ) {
+            throw createProductError('فیلد انتخاب‌شده برای فیلتر معتبر نیست.', 'INVALID_FILTER_FIELD',);
         }
 
-        let products = [...mockProducts];
+        // Add the primary image URL to each product
+        let products = mockProducts.map(getProductWithPrimaryImage);
 
-        // جست‌وجوی عمومی
+        // Apply general search
         const normalizedSearch = normalizeText(search);
 
         if (normalizedSearch) {
             products = products.filter((product) =>
-                [
-                    product.name,
-                    product.code,
-                    product.description,
-                ].some((value) =>
-                    String(value ?? '')
-                        .toLowerCase()
-                        .includes(normalizedSearch),
+                [product.name, product.code, product.description,].some(
+                    (value) => String(value ?? '').toLowerCase().includes(normalizedSearch),
                 ),
             );
         }
 
-        // فیلتر اختصاصی
+        // Apply the selected filter
         if (filterBy) {
             const allowedOperators = ['contains', 'equals', 'greaterThan', 'lessThan',];
 
@@ -297,7 +306,7 @@ export const getProducts = async ({
                 throw createProductError('مقدار فیلتر الزامی است.', 'INVALID_FILTER_VALUE',);
             }
 
-            // فیلتر شناسه
+            // Filter by product ID
             if (filterBy === 'id') {
                 if (filterOperator !== 'equals') {
                     throw createProductError(
@@ -320,7 +329,7 @@ export const getProducts = async ({
                 );
             }
 
-            // فیلتر قیمت و موجودی
+            // Filter by price or stock quantity
             else if (['price', 'stockQuantity'].includes(filterBy)) {
                 if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
                     throw createProductError(
@@ -343,7 +352,7 @@ export const getProducts = async ({
                 );
             }
 
-            // فیلتر وضعیت موجودی
+            // Filter by stock availability
             else if (filterBy === 'inStock') {
                 if (filterOperator !== 'equals') {
                     throw createProductError(
@@ -369,7 +378,7 @@ export const getProducts = async ({
                 );
             }
 
-            // فیلتر دسته‌بندی
+            // Filter by category name
             else if (filterBy === 'category') {
                 if (!['contains', 'equals'].includes(filterOperator)) {
                     throw createProductError(
@@ -385,7 +394,7 @@ export const getProducts = async ({
                 products = products.filter((product) => matchingCategoryIds.includes(product.categoryId),);
             }
 
-            // فیلتر تاریخ
+            // Filter by creation or update date
             else if (['createdAt', 'updatedAt'].includes(filterBy)) {
                 if (!['equals', 'greaterThan', 'lessThan'].includes(filterOperator,)) {
                     throw createProductError(
@@ -410,7 +419,7 @@ export const getProducts = async ({
                 });
             }
 
-            // فیلتر متنی
+            // Filter by text fields
             else {
                 if (!['contains', 'equals'].includes(filterOperator)) {
                     throw createProductError(
@@ -420,30 +429,23 @@ export const getProducts = async ({
                 }
 
                 products = products.filter((product) =>
-                    compareValues(product[filterBy], filterValue, filterOperator,),
-                );
+                    compareValues(product[filterBy], filterValue, filterOperator,),);
             }
         }
 
-        // مرتب‌سازی
-        const allowedSortFields = [
-            'id',
-            'name',
-            'code',
-            'price',
-            'stockQuantity',
-            'createdAt',
-            'updatedAt',
-        ];
+        // Validate the sorting field
+        const allowedSortFields = ['id', 'name', 'code', 'price', 'stockQuantity', 'createdAt', 'updatedAt',];
 
         if (!allowedSortFields.includes(sortBy)) {
             throw createProductError('فیلد مرتب‌سازی معتبر نیست.', 'INVALID_SORT_FIELD',);
         }
 
+        // Validate the sorting order
         if (!['asc', 'desc'].includes(sortOrder)) {
             throw createProductError('ترتیب مرتب‌سازی معتبر نیست.', 'INVALID_SORT_ORDER',);
         }
 
+        // Sort products
         products.sort((a, b) => {
             const valueA = a[sortBy];
             const valueB = b[sortBy];
@@ -461,7 +463,7 @@ export const getProducts = async ({
             return sortOrder === 'asc' ? comparison : -comparison;
         });
 
-        // صفحه‌بندی
+        // Apply pagination
         const normalizedPage = Math.max(1, Math.floor(Number(page) || 1),);
 
         const normalizedPageSize = Math.max(1, Math.floor(Number(pageSize) || 10),);
@@ -492,7 +494,7 @@ export const getProducts = async ({
     }
 };
 
-// دریافت محصول بر اساس شناسه
+// Get a product by ID
 export const getProductById = async (productId) => {
     const normalizedProductId = validateId(productId);
 
@@ -504,7 +506,7 @@ export const getProductById = async (productId) => {
     );
 };
 
-// دریافت محصولات بر اساس شناسه دسته‌بندی
+// Get products by category ID
 export const getProductsByCategoryId = async (categoryId, options = {},) => {
     const normalizedCategoryId = validateCategoryId(categoryId);
 
@@ -518,11 +520,11 @@ export const getProductsByCategoryId = async (categoryId, options = {},) => {
     });
 };
 
-// ایجاد محصول
-export const createProduct = async (payload = {}, actorId,) => {
+// Create a product
+export const createProduct = async (payload = {}, actorId) => {
     validatePayload(payload, 'اطلاعات محصول معتبر نیست.', 'INVALID_PRODUCT_PAYLOAD',);
 
-    // اعتبارسنجی اطلاعات ورودی
+    // Validate input fields
     const name = validateProductName(payload.name);
     const code = validateProductCode(payload.code);
 
@@ -533,7 +535,6 @@ export const createProduct = async (payload = {}, actorId,) => {
 
     const categoryId = validateCategoryId(payload.categoryId);
     const price = validateProductPrice(payload.price);
-
     const stockQuantity = validateStockQuantity(payload.stockQuantity,);
 
     const createdBy = validateActorId(actorId);
@@ -562,7 +563,7 @@ export const createProduct = async (payload = {}, actorId,) => {
     );
 };
 
-// ویرایش محصول
+// Update a product
 export const updateProduct = async (productId, payload = {}, actorId,) => {
     const normalizedProductId = validateId(productId);
 
@@ -570,7 +571,7 @@ export const updateProduct = async (productId, payload = {}, actorId,) => {
 
     validatePayload(payload, 'اطلاعات ویرایش محصول معتبر نیست.', 'INVALID_PRODUCT_PAYLOAD',);
 
-    // اعتبارسنجی فیلدهای ارسالی
+    // Validate the provided fields
     const validatedData = {};
 
     if (payload.name !== undefined) {
@@ -597,10 +598,8 @@ export const updateProduct = async (productId, payload = {}, actorId,) => {
         validatedData.stockQuantity = validateStockQuantity(payload.stockQuantity,);
     }
 
-    // بررسی وجود تغییر واقعی
-    const hasChanges = Object.keys(validatedData).some(
-        (key) => validatedData[key] !== product[key],
-    );
+    // Check whether any actual changes exist
+    const hasChanges = Object.keys(validatedData).some((key) => validatedData[key] !== product[key],);
 
     if (!hasChanges) {
         return createResponse(
@@ -621,7 +620,7 @@ export const updateProduct = async (productId, payload = {}, actorId,) => {
     );
 };
 
-// حذف محصول
+// Delete a product and its associated images
 export const deleteProduct = async (productId) => {
     const normalizedProductId = validateId(productId);
 
@@ -629,9 +628,9 @@ export const deleteProduct = async (productId) => {
 
     const productIndex = mockProducts.findIndex((item) => item.id === normalizedProductId,);
 
-    const [deletedProduct] = mockProducts.splice(productIndex, 1,);
+    const [deletedProduct] = mockProducts.splice(productIndex, 1);
 
-    // حذف تمام تصاویر مرتبط با محصول
+    // Remove all images associated with the product
     for (let i = mockProductImages.length - 1; i >= 0; i--) {
         if (mockProductImages[i].productId === normalizedProductId) {
             mockProductImages.splice(i, 1);
@@ -644,7 +643,7 @@ export const deleteProduct = async (productId) => {
     );
 };
 
-// افزودن تصویر محصول
+// Add an image to a product
 export const addProductImage = async (productId, payload = {}, actorId,) => {
     const normalizedProductId = validateId(productId);
 
@@ -663,7 +662,7 @@ export const addProductImage = async (productId, payload = {}, actorId,) => {
 
     const imageUrl = validateImageUrl(payload.imageUrl);
 
-    // جلوگیری از ثبت تصویر تکراری برای یک محصول
+    // Prevent duplicate images for the same product
     const duplicateImage = productImages.some((image) => image.imageUrl === imageUrl,);
 
     if (duplicateImage) {
@@ -675,7 +674,7 @@ export const addProductImage = async (productId, payload = {}, actorId,) => {
 
     const updatedBy = validateActorId(actorId);
 
-    // اولین تصویر به‌صورت خودکار تصویر اصلی می‌شود
+    // Make the first image the primary image automatically
     const isPrimary = productImages.length === 0;
 
     const newImage = {
@@ -695,8 +694,8 @@ export const addProductImage = async (productId, payload = {}, actorId,) => {
     );
 };
 
-// حذف تصویر محصول
-export const deleteProductImage = async (imageId, actorId,) => {
+// Delete a product image
+export const deleteProductImage = async (imageId, actorId) => {
     const normalizedImageId = validateId(imageId, 'PRODUCT_IMAGE',);
 
     const image = findProductImageById(normalizedImageId);
@@ -709,16 +708,14 @@ export const deleteProductImage = async (imageId, actorId,) => {
 
     const updatedBy = validateActorId(actorId);
 
-    const imageIndex = mockProductImages.findIndex(
-        (item) => item.id === normalizedImageId,
-    );
+    const imageIndex = mockProductImages.findIndex((item) => item.id === normalizedImageId,);
 
     const wasPrimary = image.isPrimary;
     const productId = image.productId;
 
-    const [deletedImage] = mockProductImages.splice(imageIndex, 1,);
+    const [deletedImage] = mockProductImages.splice(imageIndex, 1);
 
-    // در صورت حذف تصویر اصلی، اولین تصویر باقی‌مانده اصلی می‌شود
+    // Promote the first remaining image if the primary image was deleted
     if (wasPrimary) {
         promoteFirstImage(productId);
     }
@@ -731,22 +728,19 @@ export const deleteProductImage = async (imageId, actorId,) => {
     );
 };
 
-// تعیین تصویر اصلی محصول
+// Set the primary image of a product
 export const setPrimaryProductImage = async (imageId, actorId,) => {
     const normalizedImageId = validateId(imageId, 'PRODUCT_IMAGE',);
 
     const image = findProductImageById(normalizedImageId);
 
     if (!image) {
-        throw createProductError(
-            'تصویر موردنظر پیدا نشد.',
-            'PRODUCT_IMAGE_NOT_FOUND',
-        );
+        throw createProductError('تصویر موردنظر پیدا نشد.', 'PRODUCT_IMAGE_NOT_FOUND',);
     }
 
     const product = validateProductExists(image.productId);
 
-    // اگر تصویر از قبل اصلی باشد، تغییری ایجاد نمی‌شود
+    // Return early if the image is already primary
     if (image.isPrimary) {
         return createResponse(
             image,

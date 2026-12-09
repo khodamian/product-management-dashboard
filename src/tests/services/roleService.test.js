@@ -923,7 +923,7 @@ describe('createRole', () => {
                 1,
             ),
         ).rejects.toMatchObject({
-            code: 'INACTIVE_USER',
+            code: 'INACTIVE_USER_ROLE_ASSIGNMENT',
         });
 
     });
@@ -1202,7 +1202,7 @@ describe('updateRole', () => {
                 1,
             ),
         ).rejects.toMatchObject({
-            code: 'INACTIVE_USER',
+            code: 'INACTIVE_USER_ROLE_ASSIGNMENT',
         });
 
     });
